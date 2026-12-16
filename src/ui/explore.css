@@ -1,0 +1,260 @@
+.city {
+  background: linear-gradient(
+    #4098bd,
+    #b4edf2 16.5%,
+    #e2fffb 16.6%,
+    #31babc 16.9%,
+    #0d738a 45%,
+    #051d36
+  );
+}
+.water {
+  position: absolute;
+  inset: 16.66% 0 0;
+  background:
+    linear-gradient(transparent 15%, #00234635 54%, #001630b3),
+    repeating-linear-gradient(
+      115deg,
+      transparent 0%,
+      #95fff812 6%,
+      transparent 7%,
+      transparent 9%,
+      #95fff810 12%,
+      transparent 25%
+    );
+  border-top: 2px solid #d0ffff;
+}
+.hud {
+  position: absolute;
+  left: var(--gap);
+  top: 21%;
+  padding: 12px 18px;
+  font-size: 14px;
+  line-height: 2;
+}
+.city button.stock:hover:enabled {
+  background: #235165;
+}
+.hud b {
+  color: var(--ice);
+  font: 700 18px monospace;
+}
+progress {
+  width: 75px;
+  accent-color: var(--ice);
+  margin-left: 9px;
+}
+.scale span {
+  position: absolute;
+  right: 2%;
+  font: 600 13px monospace;
+  opacity: 0.85;
+}
+.marker {
+  position: absolute;
+  left: var(--gateX);
+  top: var(--gateY);
+  transform: translate(-50%, -100%);
+  display: grid;
+  justify-items: center;
+  gap: 1.5vh;
+}
+.marker button {
+  background: var(--orange);
+  color: #092637;
+  box-shadow: 0 3px 14px #142c39a8;
+}
+.marker button:disabled {
+  opacity: 1;
+  background: #102b3eee;
+  color: #ffca70;
+  border: 1px solid #ffba54;
+}
+.marker button:hover:enabled {
+  background: #ffe28b;
+}
+.marker i {
+  width: 15px;
+  height: 15px;
+  transform: rotate(45deg);
+  border: 3px solid #ffe493;
+  background: #f58425;
+  box-shadow: 0 0 14px #ffad3999;
+}
+.pad {
+  position: absolute;
+  bottom: var(--gap);
+  left: var(--gap);
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+}
+.pad button {
+  width: 56px;
+  height: 52px;
+  touch-action: none;
+}
+.pad button:active {
+  color: #53ffb7;
+}
+[data-dir='up'] {
+  grid-column: 2;
+}
+[data-dir='left'] {
+  grid-column: 1;
+}
+[data-dir='up'] svg {
+  transform: rotate(-90deg);
+}
+[data-dir='left'] svg {
+  transform: rotate(180deg);
+}
+[data-dir='down'] svg {
+  transform: rotate(90deg);
+}
+.inside {
+  background: radial-gradient(ellipse at 50% 55%, #175062, #091e30);
+}
+.inside canvas {
+  visibility: hidden;
+}
+.plan {
+  position: absolute;
+  inset: 19% 15% 17%;
+  display: grid;
+  grid-template: 1fr 1fr / repeat(3, 1fr);
+  gap: 10px;
+  padding: 5px;
+  background: #071a2a;
+  border: 4px solid #476374;
+  box-shadow: 0 20px 60px #01132166;
+}
+.room {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  font-size: 18px;
+  font-weight: bold;
+  color: #597587;
+  background: #102939;
+  border: 3px solid #294354;
+}
+.room.lit {
+  color: #d4e7e7;
+  background-color: #284553;
+  border-color: #829ba2;
+}
+.room.here {
+  color: white;
+  background-color: #22616c;
+  border-color: var(--ice);
+}
+.room.lit {
+  background-image:
+    linear-gradient(#ffffff0c 1px, transparent 1px),
+    linear-gradient(90deg, #ffffff0c 1px, transparent 1px);
+  background-size: 36px 36px;
+}
+.room.lit:before,
+.room.lit:after {
+  content: '';
+  position: absolute;
+  width: 22%;
+  height: 5px;
+  background: #92b8bf;
+  top: 5px;
+  left: 39%;
+}
+.room.lit:after {
+  top: auto;
+  bottom: 5px;
+}
+.room i {
+  width: 22px;
+  height: 32px;
+  background: linear-gradient(#ffb343 20%, #103041 20% 45%, #ffb343 45%);
+  border-radius: 13px;
+  border: 2px solid #fff3cd;
+  box-shadow: 0 0 24px #8cffdd7a;
+}
+.room small {
+  color: #adffef;
+  font-size: 12px;
+}
+.door {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  color: #112f3c;
+  background: var(--orange);
+  box-shadow: 0 0 0 5px #0e2533;
+  padding: 0 11px;
+  height: 56px;
+}
+.door.open {
+  background: var(--ice);
+}
+.door:hover:enabled {
+  background: white;
+}
+.door:active:enabled {
+  transform: translate(-50%, -48%);
+}
+@media (max-height: 540px), (max-width: 800px) {
+  .hud {
+    font-size: 11px;
+    padding: 5px 9px;
+  }
+  .hud b {
+    font-size: 13px;
+  }
+  .hud progress {
+    width: 44px;
+  }
+  .pad button {
+    width: 42px;
+    height: 39px;
+  }
+  .city footer {
+    left: 62%;
+  }
+  .marker button {
+    font-size: 12px;
+    height: 30px;
+  }
+  .plan {
+    inset: 19% 6% 17%;
+  }
+  .room {
+    font-size: 13px;
+    gap: 3px;
+  }
+  .door {
+    height: 38px;
+    padding: 0 7px;
+    font-size: 11px;
+  }
+}
+@media (orientation: portrait) {
+  .city footer {
+    bottom: 130px;
+    left: 50%;
+  }
+  .plan {
+    inset: 19% 2%;
+  }
+  .door {
+    padding: 0 5px;
+  }
+  .room {
+    font-size: 11px;
+  }
+  .hud {
+    top: 10%;
+  }
+  .inside .hint {
+    font-size: 9px;
+  }
+}

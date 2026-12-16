@@ -1,0 +1,406 @@
+* {
+  box-sizing: border-box;
+}
+:root {
+  --panel: rgba(9, 36, 51, 0.94);
+  --ice: #93efe0;
+  --orange: #ffb344;
+  --line: #ffffff29;
+  --gap: clamp(14px, 2vw, 32px);
+  font:
+    15px 'Microsoft YaHei',
+    sans-serif;
+  color: white;
+}
+body,
+main,
+canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+}
+body {
+  background: #046597;
+}
+main {
+  pointer-events: none;
+}
+button,
+dialog {
+  pointer-events: auto;
+}
+button,
+.stock,
+.brand,
+nav,
+header,
+.actions,
+.shelf,
+.hint,
+small {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+}
+button {
+  cursor: pointer;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  font-weight: 600;
+  border: 0;
+  min-height: 42px;
+  padding: 0 16px;
+  border-radius: 9px;
+  white-space: nowrap;
+  transition: background 0.14s;
+}
+button:hover:enabled {
+  background: #ffffff24;
+}
+button:active:enabled {
+  transform: translateY(1px);
+}
+button:disabled {
+  opacity: 0.43;
+  cursor: default;
+}
+svg {
+  width: 21px;
+  height: 21px;
+  flex: none;
+}
+header {
+  position: absolute;
+  top: var(--gap);
+  left: var(--gap);
+  right: var(--gap);
+  justify-content: space-between;
+}
+.brand {
+  font-size: 25px;
+  letter-spacing: 3px;
+  font-weight: 800;
+  gap: 13px;
+  text-shadow: 0 2px 5px #08445f80;
+}
+.brand svg {
+  width: 48px;
+  height: 48px;
+  filter: drop-shadow(0 2px 2px #03577666);
+}
+.brand small {
+  font-size: 12px;
+  letter-spacing: 5px;
+  justify-content: start;
+  margin-top: 2px;
+}
+nav,
+.shelf,
+aside,
+.stock,
+.hint,
+.help,
+.primary,
+.hud,
+.pad button,
+.roomInfo,
+dialog {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  box-shadow: 0 6px 18px #00304930;
+  border-radius: 14px;
+}
+nav {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 5px;
+  gap: 2px;
+}
+nav button,
+aside button {
+  color: #d5e8ef;
+}
+button.on,
+button.on:hover:enabled {
+  background: var(--ice);
+  color: #092f3e;
+}
+.stock,
+.primary {
+  height: 49px;
+  padding: 0 18px;
+  font-weight: bold;
+}
+.stock b {
+  color: var(--ice);
+  font: 700 20px Arial;
+}
+.primary,
+.primary:hover:enabled {
+  background: var(--orange);
+  color: #182b35;
+}
+.primary:hover:enabled {
+  filter: brightness(1.08);
+}
+aside {
+  position: absolute;
+  left: var(--gap);
+  top: 47%;
+  transform: translateY(-50%);
+  padding: 5px;
+}
+aside button {
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  width: 76px;
+  height: 68px;
+}
+strong {
+  font: bold 19px Arial;
+  letter-spacing: 1px;
+}
+footer {
+  position: absolute;
+  bottom: var(--gap);
+  left: 50%;
+  transform: translateX(-50%);
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+}
+.hint {
+  min-height: 34px;
+  border-radius: 20px;
+  padding: 4px 15px;
+  background: #092b41da;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.hint button {
+  min-height: 28px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 18px;
+}
+.hint svg {
+  width: 17px;
+}
+.shelf {
+  padding: 8px;
+  gap: 5px;
+  border-radius: 17px;
+}
+.shelf button {
+  height: 65px;
+  padding: 0 13px;
+  font-size: 14px;
+  background: #ffffff0a;
+}
+.shelf small {
+  color: #c1d6dd;
+  justify-content: start;
+  gap: 5px;
+  margin-top: 4px;
+  font: 600 13px Arial;
+}
+.shelf small svg {
+  width: 15px;
+  height: 15px;
+}
+.shelf button > svg {
+  width: 45px;
+  height: 42px;
+}
+.shelf i {
+  width: 1px;
+  height: 44px;
+  background: var(--line);
+  margin: 0 5px;
+}
+.shelf i ~ button {
+  flex-direction: column;
+  gap: 4px;
+  background: transparent;
+}
+.shelf i ~ button svg {
+  width: 23px;
+  height: 23px;
+}
+.shelf button.active {
+  background: #2b5a62;
+  box-shadow: inset 0 0 0 2px var(--ice);
+}
+.shelf button[data-id='remove'] {
+  color: #ffa085;
+}
+.help {
+  position: absolute;
+  bottom: var(--gap);
+  right: var(--gap);
+  width: 44px;
+  height: 44px;
+  padding: 0;
+}
+html {
+  height: 100%;
+}
+.section {
+  background: linear-gradient(#409fcc, #d5eef3 var(--sea), #32c6d5 var(--sea), #064976);
+}
+.section main:before {
+  content: '';
+  position: absolute;
+  inset: var(--sea) 0 0;
+  border-top: 3px solid #d6ffff;
+  background: linear-gradient(#00a8cb33, #00779288);
+}
+.level {
+  position: absolute;
+  top: var(--sea);
+  left: 4%;
+  padding-top: 12px;
+  font-size: 13px;
+}
+dialog {
+  color: white;
+  padding: 24px;
+  width: min(425px, 90%);
+  line-height: 1.9;
+}
+dialog::backdrop {
+  background: #051b3099;
+}
+dialog h3 {
+  margin: 0;
+  color: var(--ice);
+}
+@media (max-height: 620px), (max-width: 1000px) {
+  :root {
+    --gap: 10px;
+    font-size: 13px;
+  }
+  .brand {
+    font-size: 18px;
+    gap: 7px;
+  }
+  .brand svg {
+    width: 32px;
+    height: 32px;
+  }
+  .brand small {
+    font-size: 10px;
+    letter-spacing: 2px;
+  }
+  button,
+  .primary,
+  .stock {
+    padding: 0 10px;
+    gap: 5px;
+    min-height: 32px;
+    height: 37px;
+  }
+  nav {
+    padding: 3px;
+  }
+  .stock b {
+    font-size: 16px;
+  }
+  aside {
+    padding: 3px;
+  }
+  aside button {
+    width: 56px;
+    height: 46px;
+    font-size: 10px;
+    gap: 1px;
+  }
+  strong {
+    font-size: 16px;
+  }
+  .shelf {
+    padding: 4px;
+    gap: 2px;
+  }
+  .shelf button {
+    font-size: 12px;
+    height: 48px;
+    padding: 0 8px;
+  }
+  .shelf button > svg {
+    width: 30px;
+  }
+  .shelf small {
+    font-size: 11px;
+    margin-top: 1px;
+  }
+  .shelf i ~ button {
+    gap: 1px;
+  }
+  .shelf i ~ button svg {
+    height: 18px;
+  }
+  footer {
+    gap: 4px;
+  }
+  .hint {
+    font-size: 11px;
+    min-height: 24px;
+    padding: 2px 10px;
+  }
+  .hint button {
+    min-height: 23px;
+    height: 23px;
+  }
+}
+@media (max-width: 740px) {
+  nav {
+    top: 50px;
+  }
+  .shelf button {
+    flex-direction: column;
+    gap: 0;
+    height: 62px;
+    padding: 3px 5px;
+    font-size: 11px;
+  }
+  .shelf small {
+    display: none;
+  }
+  .shelf i,
+  .brand svg {
+    display: none;
+  }
+  .help {
+    bottom: auto;
+    top: 62px;
+  }
+  .shelf button > svg {
+    height: 30px;
+  }
+  .stock {
+    font-size: 0;
+  }
+  .hint {
+    font-size: 10px;
+    gap: 3px;
+  }
+}
+@media (max-height: 500px) {
+  nav {
+    top: auto;
+  }
+  .help {
+    top: auto;
+    bottom: 10px;
+  }
+}
