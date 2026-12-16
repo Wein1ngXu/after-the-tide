@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { walkPumpStation } from './pump-station.mjs'
 import { preview } from './preview.mjs'
 const { browser, page, shot, errors } = await preview(844, 390, true)
 const tap = (id) => page.locator('[data-id="' + id + '"]').tap({ timeout: 4000 })
@@ -23,9 +24,17 @@ try {
   await page.waitForSelector('[data-id=enter]:enabled', { timeout: 12000 })
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   await tap('enter')
-  await tap('door0')
+  await walkPumpStation(page, tap, () => shot('phone-control-room'))
   await shot('phone-room')
-  await tap('door0')
+  await page.setViewportSize({ width: 667, height: 375 })
+  await page.waitForFunction(
+    () =>
+      Number.parseFloat(getComputedStyle(document.querySelector('.inside .stock')).fontSize) >= 12,
+  )
+  await tap('exit')
+  assert(await page.locator('[data-id=enter]').isEnabled())
+  await tap('enter')
+  assert.match(await page.locator('.stock').innerText(), /5 \/ 5/)
   await tap('exit')
   await tap('base')
   assert.equal(await page.locator('.stock b').innerText(), '74')

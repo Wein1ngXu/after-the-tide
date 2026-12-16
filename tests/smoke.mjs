@@ -1,3 +1,4 @@
+import { walkPumpStation } from './pump-station.mjs'
 import { preview } from './preview.mjs'
 import assert from 'node:assert/strict'
 const { browser, page, errors, shot, click } = await preview()
@@ -34,12 +35,16 @@ try {
   await page.keyboard.up('s')
   await page.keyboard.up('d')
   await shot('gate')
+  const depthAtGate = await page.locator('#meters').innerText()
+  const oxygenAtGate = Number(await page.locator('#oxygen').innerText())
   await page.keyboard.press('e')
   await shot('inside')
-  for (const i of [0, 2, 2, 0, 1, 3, 3, 1]) await click('door' + i)
-  assert.match(await page.locator('.stock').innerText(), /5 \/ 5/)
+  await walkPumpStation(page, click, () => shot('control-room'))
   await shot('rooms')
   await click('exit')
+  assert(await page.locator('[data-id=enter]').isEnabled())
+  assert.equal(await page.locator('#meters').innerText(), depthAtGate)
+  assert(Number(await page.locator('#oxygen').innerText()) >= oxygenAtGate - 1)
   await click('enter')
   assert.match(await page.locator('.stock').innerText(), /5 \/ 5/)
   await click('exit')

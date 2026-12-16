@@ -112,95 +112,107 @@ progress {
 [data-dir='down'] svg {
   transform: rotate(90deg);
 }
+/* The elevation and its DOM controls share the same fixed-size stage. */
 .inside {
-  background: radial-gradient(ellipse at 50% 55%, #175062, #091e30);
+  background: radial-gradient(ellipse at 50% 45%, #23637a, #0b283b 66%, #091c2a);
 }
 .inside canvas {
   visibility: hidden;
 }
-.plan {
+.inside header,
+.inside footer {
+  z-index: 1;
+}
+.interior-stage {
+  --section-clearance: 68px;
   position: absolute;
-  inset: 19% 15% 17%;
+  inset: var(--section-clearance) 8px;
   display: grid;
-  grid-template: 1fr 1fr / repeat(3, 1fr);
-  gap: 10px;
-  padding: 5px;
-  background: #071a2a;
-  border: 4px solid #476374;
-  box-shadow: 0 20px 60px #01132166;
+  place-items: center;
 }
-.room {
+.elevation {
   position: relative;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  align-items: center;
-  gap: 10px;
-  font-size: 18px;
-  font-weight: bold;
-  color: #597587;
-  background: #102939;
-  border: 3px solid #294354;
+  width: min(100%, 1220px, calc((100dvh - var(--section-clearance) * 2) * 2.5366));
+  aspect-ratio: 1040 / 410;
+  overflow: hidden;
+  border-radius: 12px;
+  box-shadow:
+    0 0 0 1px #95deca35,
+    0 20px 85px #0217239e;
 }
-.room.lit {
-  color: #d4e7e7;
-  background-color: #284553;
-  border-color: #829ba2;
+.elevation .elevation-art {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
-.room.here {
-  color: white;
-  background-color: #22616c;
-  border-color: var(--ice);
-}
-.room.lit {
-  background-image:
-    linear-gradient(#ffffff0c 1px, transparent 1px),
-    linear-gradient(90deg, #ffffff0c 1px, transparent 1px);
-  background-size: 36px 36px;
-}
-.room.lit:before,
-.room.lit:after {
-  content: '';
+.bay-label,
+.hatch {
   position: absolute;
-  width: 22%;
-  height: 5px;
-  background: #92b8bf;
-  top: 5px;
-  left: 39%;
-}
-.room.lit:after {
-  top: auto;
-  bottom: 5px;
-}
-.room i {
-  width: 22px;
-  height: 32px;
-  background: linear-gradient(#ffb343 20%, #103041 20% 45%, #ffb343 45%);
-  border-radius: 13px;
-  border: 2px solid #fff3cd;
-  box-shadow: 0 0 24px #8cffdd7a;
-}
-.room small {
-  color: #adffef;
-  font-size: 12px;
-}
-.door {
-  position: absolute;
+  left: var(--x);
+  top: var(--y);
   transform: translate(-50%, -50%);
-  color: #112f3c;
-  background: var(--orange);
-  box-shadow: 0 0 0 5px #0e2533;
-  padding: 0 11px;
-  height: 56px;
 }
-.door.open {
-  background: var(--ice);
+.bay-label {
+  padding: 3px 7px;
+  border-radius: 4px;
+  background: #19313eda;
+  color: #dbece5;
+  white-space: nowrap;
+  font-size: clamp(9px, 1.35vw, 15px);
+  font-weight: 700;
 }
-.door:hover:enabled {
-  background: white;
+.bay-label.here {
+  background: #a0eed9;
+  color: #153939;
+  box-shadow: 0 0 0 1px #bbffea70;
 }
-.door:active:enabled {
+.hatch {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0;
+  border-radius: 7px;
+  background: #f5ba69;
+  color: #27363a;
+  border: 2px solid #37494b;
+  box-shadow: 0 2px 8px #142d3390;
+}
+.hatch.open:enabled {
+  background: #92e4ce;
+}
+.hatch:disabled {
+  color: #d2ebe4;
+  background: #34555b;
+  opacity: 0.88;
+  box-shadow: none;
+}
+.hatch:hover:enabled,
+.hatch:focus-visible {
+  background: #fff1c8;
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+.hatch:active:enabled {
   transform: translate(-50%, -48%);
+}
+.inside .stock {
+  font-size: clamp(12px, 1.4vw, 15px);
+}
+.inside .hint button {
+  min-height: 44px;
+}
+.inside .hint strong {
+  color: var(--ice);
+}
+.inside .hint {
+  white-space: nowrap;
+}
+@media (max-width: 450px) and (orientation: portrait) {
+  .hatch {
+    min-width: 34px;
+  }
+  .interior-help {
+    display: none;
+  }
 }
 @media (max-height: 540px), (max-width: 800px) {
   .hud {
@@ -224,37 +236,13 @@ progress {
     font-size: 12px;
     height: 30px;
   }
-  .plan {
-    inset: 19% 6% 17%;
-  }
-  .room {
-    font-size: 13px;
-    gap: 3px;
-  }
-  .door {
-    height: 38px;
-    padding: 0 7px;
-    font-size: 11px;
-  }
 }
 @media (orientation: portrait) {
   .city footer {
     bottom: 130px;
     left: 50%;
   }
-  .plan {
-    inset: 19% 2%;
-  }
-  .door {
-    padding: 0 5px;
-  }
-  .room {
-    font-size: 11px;
-  }
   .hud {
     top: 10%;
-  }
-  .inside .hint {
-    font-size: 9px;
   }
 }

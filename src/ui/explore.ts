@@ -1,6 +1,7 @@
-import { gate, maxDepth, rooms, doors, type Dive, type Interior } from '../core/explore.ts'
+import { gate, maxDepth, rooms, type Dive, type Interior } from '../core/explore.ts'
 import { icon } from './icons.ts'
 import { root } from './base.ts'
+import { sideview } from './sideview.ts'
 
 export function underwater(d: Dive) {
   document.body.className = 'city'
@@ -40,32 +41,10 @@ export function updateDive(d: Dive) {
             : `方向键 / WASD　·　游向橙色入口（深度 ${gate.depth} m）`,
   )
 }
-// 五间房以门为交互点，未揭示房间不输出名称和内容。
-const layouts = [
-  [0, 0, 1, 2],
-  [1, 0, 1, 1],
-  [1, 1, 1, 1],
-  [2, 0, 1, 1],
-  [2, 1, 1, 1],
-]
-const doorPos = [
-  [1, 0.5],
-  [1, 1.5],
-  [2, 0.5],
-  [2, 1.5],
-]
 export function inside(r: Interior) {
   document.body.className = 'inside'
-  root.innerHTML = `<header><div class="brand">${icon('logo')}<div>沿海泵站<small>建筑内部</small></div></div>
+  root.innerHTML = `<header><div class="brand">${icon('logo')}<div>沿海泵站<small>建筑横剖面</small></div></div>
  <div class="stock">已探索　${r.visited.size} / ${rooms.length}</div></header>
- <div class="plan">${layouts.map(([x, y, w, h], i) => `<div class="room ${r.visited.has(i) ? 'lit' : ''} ${i === r.current ? 'here' : ''}" style="grid-area:${y + 1}/${x + 1}/span ${h}/span ${w}">${r.visited.has(i) ? rooms[i] : '?'}${i === r.current ? '<i></i>' : ''}${i === 0 ? '<small>海侧入口</small>' : ''}</div>`).join('')}
- ${doors
-   .map(([a, b], i) => {
-     if (!r.visited.has(a) && !r.visited.has(b)) return ''
-     const to = r.neighbor(i),
-       [x, y] = doorPos[i]
-     return `<button data-id="door${i}" class="door ${r.opened.has(i) ? 'open' : ''}" style="left:${(x / 3) * 100}%;top:${(y / 2) * 100}%" ${to === undefined ? 'disabled' : ''}>${r.opened.has(i) ? icon(to === a ? 'back' : 'arrow') : '开门'}</button>`
-   })
-   .join('')}</div>
- <footer><div class="hint">当前位置　${rooms[r.current]}　·　点击相邻房门通行${r.exit ? `<button class="primary" data-id="exit">${icon('back')}离开建筑</button>` : '，从入口大厅离开'}</div></footer>`
+ <div class="interior-stage">${sideview(r)}</div>
+ <footer><div class="hint"><span role="status">当前位置　<strong>${rooms[r.current]}</strong></span>${r.exit ? `<button class="primary" data-id="exit">${icon('back')}离开建筑</button>` : '<span class="interior-help">点击相邻房门 · 从大厅离开</span>'}</div></footer>`
 }
