@@ -335,3 +335,72 @@ progress {
     animation: none; transition: none;
   }
 }
+
+/* Resource ledgers display state, never intercept construction or dive controls. */
+.salvage-ledger {
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border: 1px solid #80bbb34a;
+  border-radius: 9px;
+  color: #d2e8e2;
+  background: #0c2b3ce8;
+  white-space: nowrap;
+  font-size: clamp(10px, 1.2vw, 13px);
+}
+.salvage-ledger strong { color: #9ee8d5; }
+.salvage-ledger b { color: #ffd592; }
+.salvage-return {
+  padding-inline-start: 7px;
+  border-inline-start: 1px solid #89b8aa60;
+  color: #b8e6d9;
+}
+.salvage-return[data-return='oxygen'] { color: #ffd592; }
+.salvage-ledger .empty-ledger { opacity: .68; }
+.salvage-ledger[data-ledger='stock'], .city .salvage-ledger {
+  position: absolute;
+  right: var(--gap);
+  top: max(62px, calc(var(--gap) + 44px));
+}
+.inside header .salvage-ledger {
+  margin-inline: auto;
+}
+.salvage-pickup {
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  min-height: 0;
+  border-radius: 6px;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.salvage-pickup span {
+  width: 70%;
+  height: 63%;
+  border: 1px dashed #ffe6a5a8;
+  border-radius: 5px;
+  box-shadow: 0 0 10px #e9c36c40;
+  pointer-events: none;
+}
+.salvage-pickup:hover:enabled,
+.salvage-pickup:focus-visible { background: #f6d57d29; outline: 2px solid #ffe9a9; }
+.salvage-pickup:active:enabled { transform: translate(-50%, -50%); }
+.salvage-pickup:disabled { visibility: hidden; }
+.salvage-shortcut { background: #31554f; color: #ebfae5; }
+.salvage-shortcut:disabled { visibility: hidden; }
+dialog form { display: flex; justify-content: flex-end; gap: 10px; }
+dialog form button { min-height: 44px; min-width: 44px; }
+dialog h3 span { color: #ffd592; }
+@media (max-height: 475px) and (orientation: landscape) {
+  .salvage-pickup { width: 23px; height: 29px; }
+  .salvage-ledger { padding: 4px 7px; gap: 5px; }
+  .salvage-ledger[data-ledger='stock'], .city .salvage-ledger { top: 54px; }
+}

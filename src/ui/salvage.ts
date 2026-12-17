@@ -1,0 +1,38 @@
+import type { Interior } from '../core/explore.ts'
+import { Salvage, salvageItems } from '../core/salvage.ts'
+
+// A single session owns both the diver's load and the deposited resources.
+export const salvage = new Salvage()
+export type ReturnKind = 'safe' | 'oxygen'
+let lastReturn: ReturnKind | undefined
+
+export function settleReturn(kind: ReturnKind) {
+  salvage.settle()
+  lastReturn = kind
+}
+
+export function salvageLedger(ledger: 'carried' | 'stock') {
+  const label = ledger === 'carried' ? '本次携带' : '回收库存'
+  const units = salvageItems.map(({ id, name }) => {
+    const count = salvage[ledger](id)
+    return count ? `<span data-unit="${id}" data-count="${count}">${name} <b>×${count}</b></span>` : ''
+  }).join('')
+  const notice = ledger === 'stock' && lastReturn
+    ? `<span class="salvage-return" data-return="${lastReturn}">${lastReturn === 'safe' ? '安全返航' : '耗氧自动返航'}</span>`
+    : ''
+  return `<section class="salvage-ledger" data-ledger="${ledger}" aria-label="${label}"><strong>${label}</strong>${units || '<span class="empty-ledger">空</span>'}${notice}</section>`
+}
+
+export function offerSalvage(dialog: HTMLDialogElement, interior: Interior, id: string, taken: () => void) {
+  const item = salvage.inspect(id, interior)
+  if (!item || dialog.open) return
+  dialog.returnValue = ''
+  dialog.innerHTML = `<h3 id="dialog-title">${item.name} <span>×${item.quantity}</span></h3>
+  <p>${item.description}。返航后计入基地回收库存。</p>
+  <form method="dialog"><button type="submit" value="cancel" autofocus>取消</button>
+  <button type="submit" value="take" class="primary">拾取</button></form>`
+  dialog.addEventListener('close', () => {
+    if (dialog.returnValue === 'take' && salvage.collect(item.id, interior)) taken()
+  }, { once: true })
+  dialog.showModal()
+}

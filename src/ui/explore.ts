@@ -1,13 +1,16 @@
+import { salvageLedger } from './salvage.ts'
+import { eligibleSalvage } from './salvage-art.ts'
 import { floorOf, gate, maxDepth, peekableDoors, rooms, stairs, type Dive, type Interior } from '../core/explore.ts'
 import { icon } from './icons.ts'
 import { root } from './base.ts'
-import { dock, peekPose, sideview } from './sideview.ts'
+import { dock, peekDirection, peekPose, sideview } from './sideview.ts'
 
 export function underwater(d: Dive) {
   document.body.className = 'city'
   root.innerHTML = `<div class="water"></div>
  <header><div class="brand">${icon('logo')}<div>沉没城区<small>沿海工业区</small></div></div>
  <button class="stock" data-id="base">${icon('back')}返回基地</button></header>
+ ${salvageLedger('carried')}
  <div class="hud"><div>深度　<b id="meters"></b> m　<span id="zone"></span></div>
  <div>氧气　<b id="oxygen"></b> % <progress max="100"></progress></div></div>
  <div class="scale">${[0, 8, 19, maxDepth].map((n) => `<span style="top:${((n + 6) / 36) * 100}%">— ${n} m</span>`).join('')}</div>
@@ -67,6 +70,9 @@ export function updatePeek(r: Interior, immediate = false) {
   root.querySelectorAll<HTMLButtonElement>('button[data-peek]').forEach((button) => {
     button.setAttribute('aria-pressed', String(active === Number(button.dataset.peek)))
   })
+  root.querySelectorAll<HTMLButtonElement>('.salvage-pickup, .salvage-shortcut').forEach((button) => {
+    button.disabled = active !== undefined
+  })
   const [x, y] = active === undefined ? dock(r.current) : peekPose(active, r.current)
   if (!r.motion) poseDiver(x, y, facing)
 }
@@ -79,19 +85,20 @@ export function inside(r: Interior, reveal?: number) {
     ? focused.dataset.peek : undefined
   const peeks = [...peekableDoors].filter((id) => r.canPeek(id))
   const peekControls = peeks.map((id, i) => {
-    const direction = id === 1 ? '右' : '左'
+    const direction = peekDirection(id, r.current) === 'right' ? '右' : '左'
     return `<button type="button" class="peek-control" data-peek="${id}" aria-pressed="false"
       aria-label="按住窥探${direction}侧门缝${i===0?'（Q）':''}">按住看${direction}门${i===0?' <kbd>Q</kbd>':''}</button>`
   }).join('')
+  const loot = eligibleSalvage(r) ? '<button type="button" class="salvage-shortcut" data-id="inspect-salvage">查看物品</button>' : ''
   const stairControl = r.motion ? '<span class="stair-status">楼梯通行中</span>'
     : r.current === stairs[0] || r.current === stairs[1]
       ? `<button type="button" class="stair-control" data-id="stairs">${r.current === stairs[0] ? '↑ 前往二楼' : '↓ 返回一楼'}</button>`
       : ''
   document.body.className = 'inside'
   root.innerHTML = `<header><div class="brand">${icon('logo')}<div>沿海泵站<small>${floorOf(r.current)}F · 建筑横剖面</small></div></div>
- <div class="stock">已探索　${r.visited.size} / ${rooms.length}</div></header>
+ ${salvageLedger('carried')}<div class="stock">已探索　${r.visited.size} / ${rooms.length}</div></header>
  <div class="interior-stage">${sideview(r, reveal)}</div>
- <footer><div class="hint"><span role="status"><strong>${rooms[r.current]}</strong></span>${peekControls}${stairControl}${r.exit ? `<button class="primary" data-id="exit">${icon('back')}离开建筑</button>` : ''}</div></footer>`
+ <footer><div class="hint"><span role="status"><strong>${rooms[r.current]}</strong></span>${peekControls}${loot}${stairControl}${r.exit ? `<button class="primary" data-id="exit">${icon('back')}离开建筑</button>` : ''}</div></footer>`
   if (focusedId || focusedPeek !== undefined) {
     const replacement = root.querySelector<HTMLButtonElement>(
       focusedId ? `button[data-id="${CSS.escape(focusedId)}"]:enabled` : `button[data-peek="${CSS.escape(focusedPeek!)}"]:enabled`,

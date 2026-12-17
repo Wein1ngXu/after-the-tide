@@ -39,6 +39,12 @@ async function reachGate(page) {
 }
 
 async function measureNavigation(cdp) {
+  // Sample both endpoints after the city has painted, not while Chromium can
+  // still be presenting the last frame of the detached indoor scene.
+  await cdp.send('Runtime.evaluate', {
+    expression: 'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))',
+    awaitPromise: true,
+  })
   const absolute = {}
   try {
     // Check actual Chromium listeners on the two persistent event targets.

@@ -1,3 +1,5 @@
+import { offerSalvage, settleReturn, type ReturnKind } from './ui/salvage.ts'
+import { eligibleSalvage } from './ui/salvage-art.ts'
 import { canvas, resize, drawBase } from './view/world.ts'
 import { root, showBase, baseAction, pick } from './ui/base.ts'
 import { Dive, Interior, stairs } from './core/explore.ts'
@@ -57,14 +59,18 @@ function moveStairs(keyboard: boolean) {
   requestAnimationFrame(frame)
 }
 const dialog = document.querySelector('dialog')!
-function clearInput() {
-  endPeek(true)
+dialog.setAttribute('aria-labelledby', 'dialog-title')
+function clearInput(redraw = true) {
+  peekInput = undefined
+  rooms.clearPeek()
+  if (redraw) updatePeek(rooms, true)
   pressed.clear()
   touches.clear()
 }
 function openScene(next: Scene) {
   scene = next
-  clearInput()
+  // Input is already cleared; don't touch the outgoing DOM just before replacing it.
+  clearInput(false)
   if (scene === 'base') showBase()
   if (scene === 'city') {
     city ??= createCity()
@@ -73,16 +79,21 @@ function openScene(next: Scene) {
   }
   if (scene === 'inside') inside(rooms)
 }
+function returnToBase(kind: ReturnKind) {
+  settleReturn(kind)
+  openScene('base')
+}
 function explain(title: string, body: string) {
-  dialog.innerHTML = `<h3>${title}</h3><p>${body}</p><form method="dialog"><button class="primary">知道了</button></form>`
+  dialog.innerHTML = `<h3 id="dialog-title">${title}</h3><p>${body}</p><form method="dialog"><button class="primary">知道了</button></form>`
   dialog.showModal()
 }
 function act(id: string, keyboard = false) {
+  if (dialog.open) return
   if (scene === 'base') {
     if (id === 'help')
       return explain(
         '操作说明',
-        '选择楼层和建筑，点击格子预览。绿色可建，红色表示冲突。按 R 旋转，确认后扣除钢材。用拆除工具点选建筑底部并确认。Esc 取消。<br><br>下潜后用 WASD、方向键或屏幕按钮游向泵站。靠近后按 E 进入。浮至海面恢复氧气。室内通过相邻房门移动；按住 Q 或窥探按钮查看门后，松开复原。楼梯可上下两层，返回一楼大厅即可离开。',
+        '选择楼层和建筑，点击格子预览。绿色可建，红色表示冲突。按 R 旋转，确认后扣除钢材。用拆除工具点选建筑底部并确认。Esc 取消。<br><br>下潜后用 WASD、方向键或屏幕按钮游向泵站。靠近后按 E 进入。浮至海面恢复氧气。室内通过相邻房门移动；按住 Q 或窥探按钮查看门后，松开复原。楼梯可上下两层，返回一楼大厅即可离开。点场景物品或底部「查看物品」确认拾取，回到基地自动入库。',
       )
     if (id === 'dive') {
       dive = new Dive()
@@ -93,11 +104,20 @@ function act(id: string, keyboard = false) {
       openScene('inside')
       if (keyboard) root.querySelector<HTMLButtonElement>('.hatch:enabled')?.focus()
     }
-    if (id === 'base') openScene('base')
+    if (id === 'base') returnToBase('safe')
   } else {
     if (id === 'exit' && rooms.exit) {
       openScene('city')
       if (keyboard) root.querySelector<HTMLButtonElement>('[data-id=enter]:enabled')?.focus()
+    }
+    const lootId = id === 'inspect-salvage' ? eligibleSalvage(rooms)?.id
+      : id.startsWith('loot-') ? id.slice(5) : undefined
+    if (lootId) {
+      offerSalvage(dialog, rooms, lootId, () => {
+        inside(rooms)
+        root.querySelector<HTMLButtonElement>('.hatch:enabled')?.focus({ preventScroll: true })
+      })
+      return
     }
     if (id === 'stairs') return moveStairs(keyboard)
     if (id.startsWith('door')) {
@@ -144,7 +164,7 @@ root.addEventListener('focusout', () => {
   if (peekInput && 'key' in peekInput) endPeek(true)
 })
 document.addEventListener('visibilitychange', () => { if (document.hidden) clearInput() })
-window.onblur = clearInput
+window.onblur = () => clearInput()
 const dirs: Record<string, string> = {
   KeyW: 'up',
   ArrowUp: 'up',
@@ -164,7 +184,11 @@ function peekShortcut(button?: HTMLButtonElement) {
   return root.querySelector<HTMLButtonElement>('button[data-peek]:enabled')?.dataset.peek
 }
 window.onkeydown = (e) => {
-  if (dialog.open || e.ctrlKey || e.metaKey || e.altKey) return
+  if (dialog.open) {
+    if (e.repeat && ['Space', 'Enter', 'NumpadEnter'].includes(e.code)) e.preventDefault()
+    return
+  }
+  if (e.ctrlKey || e.metaKey || e.altKey) return
   if (scene === 'city' && dirs[e.code]) {
     pressed.add(e.code)
     e.preventDefault()
@@ -221,8 +245,8 @@ function loop(t: number) {
   const dx = Number(input.has('right')) - Number(input.has('left'))
   const dy = Number(input.has('down')) - Number(input.has('up'))
   if (dive.step(dt, dx, dy)) {
-    openScene('base')
-    return explain('氧气耗尽', '已返回平台。本次灰模保留已探索的房间。')
+    returnToBase('oxygen')
+    return explain('氧气耗尽', '已返回平台，携带物已入库。')
   }
   city!.draw(dive, t / 1000)
   updateDive(dive)

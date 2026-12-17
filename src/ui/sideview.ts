@@ -1,3 +1,4 @@
+import { paintSalvage, salvageHotspot } from './salvage-art.ts'
 import { doors, peekableDoors, rooms, stairs, type Interior } from '../core/explore.ts'
 import { sideviewDoors, sideviewRooms, sideviewWidth as width, sideviewHeight as height, stairPath, validateSideviewLayout } from './sideview-layout.ts'
 
@@ -14,7 +15,7 @@ const furnishings: Record<string, string> = {
   // Duty room: filing drawers, desk, computer and chair.
   '值班室': `<path d="M52 215h31v76H52z" fill="#765846"/><path d="M51 215h33m-33 24h33m-33 24h33m-33 28h33" stroke="#ba956a" stroke-width="4"/>
    <path d="M57 221h5v15h-5zm9-2h5v17h-5zm8 3h4v14h-4zm-17 23h6v15h-6zm10 4h11v11H67z" fill="#cbb774"/>
-   <path d="M91 260h45v7H91z" fill="#b6885f"/><path d="M96 267v24m35-24v24" stroke="#34484a" stroke-width="4"/>
+   <path d="M76 249h29v4H76zM91 260h45v7H91z" fill="#b6885f"/><path d="M83 253v6m14-6v6" stroke="#4a6060" stroke-width="2"/><path d="M96 267v24m35-24v24" stroke="#34484a" stroke-width="4"/>
    <rect x="103" y="239" width="23" height="15" rx="2" fill="#293f49" stroke="#93aaa2" stroke-width="2"/>
    <path d="M107 244h13m-13 4h8" stroke="#91d4bb" stroke-width="1.5"/><path d="M115 254v5m-5 0h10" stroke="#39535b" stroke-width="2"/>
    <path d="M52 270h31m-31 11h31m-20-6h9m-9 10h9" stroke="#ccb596" stroke-width="2"/>
@@ -76,9 +77,12 @@ export const dock = (id: number): readonly [number, number] => {
   return [center(r), r.y + r.h]
 }
 
+export function peekDirection(door: number, from: number): 'left' | 'right' {
+  return center(byId(from)) > sideviewDoors[door].x ? 'left' : 'right'
+}
 export function peekPose(door: number, from: number): readonly [number, number] {
   const {x,y} = sideviewDoors[door]
-  return [x + (center(byId(from)) > x ? 27 : -27), y+32]
+  return [x + (peekDirection(door, from) === 'left' ? 27 : -27), y+32]
 }
 
 const skyline = Array.from({ length: 25 }, (_, i) => {
@@ -112,7 +116,7 @@ function roomArt(r: ReturnType<typeof byId>) {
     <path class="room-lamp-fixture" d="M0 7h38l-3 8H3z" fill="#ffdea1"/>
     </g>`}
     <g transform="translate(${(w-180)/2} ${h-291})" class="room-furnishings">${furnishings[rooms[id]]}</g>
-    </g>`
+    </g>${paintSalvage(id)}`
 }
 
 function optics(interior: Interior) {
@@ -222,6 +226,6 @@ export function sideview(interior: Interior, revealing?: number) {
       aria-label="${label}"><span class="hatch-face" aria-hidden="true">${interior.opened.has(id)?(to===undefined?'·':direction==='左'?'‹':'›'):'门'}</span></button>`
   }).join('')
   return `<section class="elevation" aria-label="沿海泵站两层建筑侧面" ${interior.motion?'data-moving':''}>
-    ${structure(interior, revealing)}${labels}${hatches}
+    ${structure(interior, revealing)}${labels}${hatches}${salvageHotspot(interior)}
     </section>`
 }

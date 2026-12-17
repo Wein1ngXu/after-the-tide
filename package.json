@@ -9,7 +9,8 @@
     "smoke": "node tests/smoke.mjs",
     "touch": "node tests/touch.mjs",
     "capture:pump-baseline": "node tests/touch.mjs --capture-baseline",
-    "verify": "npm run check && npm test && npm run build && npm run smoke && npm run touch && npm run keyboard",
+    "verify": "npm run check && npm test && npm run build && npm run smoke && npm run touch && npm run keyboard && npm run salvage",
+    "salvage": "node tests/salvage.mjs",
     "keyboard": "node tests/keyboard.mjs"
   },
   "dependencies": {

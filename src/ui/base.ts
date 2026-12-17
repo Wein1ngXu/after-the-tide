@@ -1,3 +1,4 @@
+import { salvageLedger } from './salvage.ts'
 import { Base, catalog, floors, options, size, type Unit, type Kind, type Floor } from '../core/base.ts'
 import { refresh, cell, highlight, pickUnit } from '../view/world.ts'
 import type { Mode } from '../view/platform.ts'
@@ -30,6 +31,7 @@ function panel() {
     .join('')}</nav>
   <div class="actions"><span class="stock">${icon('steel')}钢材 <b>${base.stock.steel}</b></span>
   <button class="primary" data-id="dive">${icon('dive')}下潜探索</button></div></header>
+  ${salvageLedger('stock')}
   ${section ? '<div class="level">海平面　± 0 m</div>' : `<aside>${(['upper', 'deck', 'lower'] as Floor[]).map((f) => `<button data-id="${f}" class="${mode === 'floor' && floor === f ? 'on' : ''}"><strong>${floors[f].code}</strong>${floors[f].name}</button>`).join('')}</aside>`}
   <footer>${
     section
