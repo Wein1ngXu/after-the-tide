@@ -1,4 +1,7 @@
-import { offerSalvage, settleReturn, type ReturnKind } from './ui/salvage.ts'
+import { offerSalvage, salvage, settleReturn } from './ui/salvage.ts'
+import type { ReturnKind } from './core/salvage.ts'
+import { equipment, showEquipment } from './ui/equipment.ts'
+import { showReturn } from './ui/return.ts'
 import { eligibleSalvage } from './ui/salvage-art.ts'
 import { canvas, resize, drawBase } from './view/world.ts'
 import { root, showBase, baseAction, pick } from './ui/base.ts'
@@ -11,6 +14,7 @@ type Scene = 'base' | 'city' | 'inside'
 let scene: Scene = 'base',
   city: ReturnType<typeof createCity> | undefined
 let dive = new Dive()
+let last = 0
 const rooms = new Interior()
 const pressed = new Set<string>(),
   touches = new Map<number, string>()
@@ -68,7 +72,9 @@ function clearInput(redraw = true) {
   touches.clear()
 }
 function openScene(next: Scene) {
+  if (scene !== next) last = performance.now()
   scene = next
+  if (scene !== 'city') delete document.body.dataset.risk
   // Input is already cleared; don't touch the outgoing DOM just before replacing it.
   clearInput(false)
   if (scene === 'base') showBase()
@@ -80,8 +86,11 @@ function openScene(next: Scene) {
   if (scene === 'inside') inside(rooms)
 }
 function returnToBase(kind: ReturnKind) {
-  settleReturn(kind)
+  if (scene !== 'city') return
+  const receipt = settleReturn(kind)
+  if (!receipt) return
   openScene('base')
+  showReturn(dialog, receipt)
 }
 function explain(title: string, body: string) {
   dialog.innerHTML = `<h3 id="dialog-title">${title}</h3><p>${body}</p><form method="dialog"><button class="primary">知道了</button></form>`
@@ -93,10 +102,12 @@ function act(id: string, keyboard = false) {
     if (id === 'help')
       return explain(
         '操作说明',
-        '选择楼层和建筑，点击格子预览。绿色可建，红色表示冲突。按 R 旋转，确认后扣除钢材。用拆除工具点选建筑底部并确认。Esc 取消。<br><br>下潜后用 WASD、方向键或屏幕按钮游向泵站。靠近后按 E 进入。浮至海面恢复氧气。室内通过相邻房门移动；按住 Q 或窥探按钮查看门后，松开复原。楼梯可上下两层，返回一楼大厅即可离开。点场景物品或底部「查看物品」确认拾取，回到基地自动入库。',
+        '选择楼层和建筑，点击格子预览。绿色可建，红色表示冲突。按 R 旋转，确认后扣除钢材。用拆除工具点选建筑底部并确认。Esc 取消。<br><br>下潜后用 WASD、方向键或屏幕按钮游向泵站。靠近后按 E 进入。浮至海面恢复氧气。室内通过相邻房门移动；按住 Q 或窥探按钮查看门后，松开复原。楼梯可上下两层，返回一楼大厅即可离开。点场景物品或底部「查看物品」确认拾取，主动返航全部入库；耗氧救援可能遗失物资，下次下潜可重新打捞。在基地可升级潜水装备。',
       )
+    if (id === 'equipment') return showEquipment(dialog, showBase)
     if (id === 'dive') {
-      dive = new Dive()
+      if (!salvage.beginDive()) return
+      dive = new Dive(equipment.level)
       openScene('city')
     } else baseAction(id)
   } else if (scene === 'city') {
@@ -233,21 +244,17 @@ window.onresize = () => {
   resize()
   openScene(scene)
 }
-let last = 0
 function loop(t: number) {
   requestAnimationFrame(loop)
   if (t - last < 1000 / 45) return
-  const dt = Math.min((t - last) / 1000, 0.1)
+  const dt = (t - last) / 1000
   last = t
   if (scene === 'base') drawBase(t / 1000)
   if (scene !== 'city') return
   const input = new Set([...Array.from(pressed, (k) => dirs[k]), ...touches.values()])
   const dx = Number(input.has('right')) - Number(input.has('left'))
   const dy = Number(input.has('down')) - Number(input.has('up'))
-  if (dive.step(dt, dx, dy)) {
-    returnToBase('oxygen')
-    return explain('氧气耗尽', '已返回平台，携带物已入库。')
-  }
+  if (dive.step(dt, dx, dy)) return returnToBase('oxygen')
   city!.draw(dive, t / 1000)
   updateDive(dive)
 }

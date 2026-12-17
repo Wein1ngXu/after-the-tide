@@ -1,11 +1,25 @@
+import { depthRisk, integrateDiveOxygen } from './dive-risk.ts'
+import { equipmentTiers, type EquipmentLevel } from './equipment.ts'
+
 export const gate = { x: 4, depth: 14, radius: 2.5 }
 export const maxDepth = 26
 export const clamp = (n: number, a: number, b: number) => Math.max(a, Math.min(n, b))
 export class Dive {
   x = -8
   depth = 3
-  oxygen = 100
+  oxygen: number
   facing = 1
+  readonly safeDepth: number
+  readonly oxygenCapacity: number
+  constructor(level: EquipmentLevel = 1) {
+    const spec = equipmentTiers[level]
+    this.safeDepth = spec.safeDepth
+    this.oxygenCapacity = spec.oxygenCapacity
+    this.oxygen = spec.oxygenCapacity
+  }
+  get risk() {
+    return depthRisk(this.depth, this.safeDepth)
+  }
   get distance() {
     return Math.hypot(this.x - gate.x, this.depth - gate.depth)
   }
@@ -17,15 +31,20 @@ export class Dive {
   }
   // 侧视平面以米计，斜向速度归一化。耗尽时返回平台，不引入死亡惩罚。
   step(seconds: number, dx: number, dy: number) {
-    const s = (seconds * 6) / Math.max(1, Math.hypot(dx, dy))
-    this.x = clamp(this.x + dx * s, -17, 17)
-    this.depth = clamp(this.depth + dy * s, 0, maxDepth)
+    const speed = 6 / Math.max(1, Math.hypot(dx, dy))
+    const next = integrateDiveOxygen({
+      depth: this.depth,
+      verticalSpeed: dy * speed,
+      maxDepth,
+      seconds,
+      safeDepth: this.safeDepth,
+      oxygen: this.oxygen,
+      oxygenCapacity: this.oxygenCapacity,
+    })
+    this.x = clamp(this.x + dx * speed * next.time, -17, 17)
+    this.depth = next.depth
     if (dx) this.facing = Math.sign(dx)
-    this.oxygen = clamp(
-      this.oxygen + seconds * (this.depth <= 0.2 ? 16 : -(0.65 + this.depth * 0.043)),
-      0,
-      100,
-    )
+    this.oxygen = next.oxygen
     return this.oxygen === 0
   }
 }

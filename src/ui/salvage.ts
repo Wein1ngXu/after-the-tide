@@ -1,14 +1,14 @@
 import type { Interior } from '../core/explore.ts'
-import { Salvage, salvageItems } from '../core/salvage.ts'
+import { Salvage, salvageItems, type ReturnKind, type ReturnReceipt } from '../core/salvage.ts'
 
 // A single session owns both the diver's load and the deposited resources.
 export const salvage = new Salvage()
-export type ReturnKind = 'safe' | 'oxygen'
-let lastReturn: ReturnKind | undefined
+let lastReturn: ReturnReceipt | undefined
 
 export function settleReturn(kind: ReturnKind) {
-  salvage.settle()
-  lastReturn = kind
+  const receipt = salvage.settle(kind)
+  if (receipt) lastReturn = receipt
+  return receipt
 }
 
 export function salvageLedger(ledger: 'carried' | 'stock') {
@@ -18,7 +18,9 @@ export function salvageLedger(ledger: 'carried' | 'stock') {
     return count ? `<span data-unit="${id}" data-count="${count}">${name} <b>×${count}</b></span>` : ''
   }).join('')
   const notice = ledger === 'stock' && lastReturn
-    ? `<span class="salvage-return" data-return="${lastReturn}">${lastReturn === 'safe' ? '安全返航' : '耗氧自动返航'}</span>`
+    ? `<span class="salvage-return" data-return="${lastReturn.kind}">${lastReturn.kind === 'safe'
+      ? Object.keys(lastReturn.kept).length ? '安全返航' : '安全返航 · 空手'
+      : '耗氧自动返航'}</span>`
     : ''
   return `<section class="salvage-ledger" data-ledger="${ledger}" aria-label="${label}"><strong>${label}</strong>${units || '<span class="empty-ledger">空</span>'}${notice}</section>`
 }

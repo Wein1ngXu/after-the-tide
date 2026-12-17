@@ -7,12 +7,87 @@ test('dive, surface, bounds and oxygen', () => {
   assert.ok(!d.near)
   d.step(2.7, 1, 1)
   assert.ok(d.near && d.oxygen < 100)
-  d.step(10, -1, 1)
+  d.step(6, -1, 1)
   assert.equal(d.depth, maxDepth)
   assert.equal(d.x, -17)
   d.step(12, 1, -1)
   assert.deepEqual([d.depth, d.oxygen, d.x], [0, 100, 17])
   assert.ok(d.step(150, 0, 1))
+})
+
+function approx(actual, expected, epsilon = 1e-9) {
+  assert(Math.abs(actual - expected) <= epsilon, `${actual} not within ${epsilon} of ${expected}`)
+}
+
+test('a single dive frame applies each crossed pressure band and the seabed clamp', () => {
+  const d = new Dive()
+  d.depth = 14
+  assert.equal(d.step(2.5, 0, 1), false)
+  assert.equal(d.depth, 26)
+  const descent = [
+    [14, 15, 1],
+    [15, 20, 2],
+    [20, 25, 4],
+    [25, 26, 8],
+  ].reduce((total, [from, to, rate]) =>
+    total + (0.65 + 0.043 * (from + to) / 2) * (to - from) / 6 * rate, 0)
+  const atBottom = (0.65 + 0.043 * 26) * 8 * 0.5
+  approx(d.oxygen, 100 - descent - atBottom)
+
+  assert.equal(d.step(2, 0, -1), false)
+  assert.equal(d.depth, 14)
+  assert.equal(d.risk.multiplier, 1)
+  approx(d.oxygen, 100 - 2 * descent - atBottom)
+  d.step(1, 0, 0)
+  approx(d.oxygen, 100 - 2 * descent - atBottom - (0.65 + 0.043 * 14))
+})
+
+test('water refills only after reaching the surface band and caps at the equipped capacity', () => {
+  const d = new Dive(2)
+  d.depth = 1
+  d.oxygen = 10
+  d.step(1, 0, -1)
+  assert.equal(d.depth, 0)
+  const surfacing = (1 - 0.2) / 6
+  approx(d.oxygen, 10 - (0.65 + 0.043 * 0.6) * surfacing + 16 * (1 - surfacing))
+  d.depth = 0.2
+  d.step(10, 0, 0)
+  assert.equal(d.oxygen, 120)
+  d.step(1, 0, 1)
+  assert(d.oxygen < 120)
+  assert.equal(d.risk.multiplier, 1)
+})
+
+test('frame subdivision agrees across pressure bands, shore and surface clamps', () => {
+  const large = new Dive()
+  const small = new Dive()
+  Object.assign(large, { x: 16.5, depth: 13.5, oxygen: 92 })
+  Object.assign(small, { x: 16.5, depth: 13.5, oxygen: 92 })
+  for (const [seconds, dx, dy] of [[4.1, 1, 1], [9.7, -1, -1]]) {
+    assert.equal(large.step(seconds, dx, dy), false)
+    for (let i = 0; i < 720; i++) assert.equal(small.step(seconds / 720, dx, dy), false)
+    approx(large.x, small.x)
+    approx(large.depth, small.depth)
+    approx(large.oxygen, small.oxygen)
+  }
+  assert.equal(large.x, -17)
+  assert.equal(large.depth, 0)
+})
+
+test('a long frame still exhausts oxygen before the diver can reach the surface', () => {
+  const large = new Dive()
+  const small = new Dive()
+  Object.assign(large, { depth: 26, oxygen: 6 })
+  Object.assign(small, { depth: 26, oxygen: 6 })
+  assert.equal(large.step(15, 1, -1), true)
+  for (let i = 0; i < 900; i++) {
+    if (small.step(1 / 60, 1, -1)) break
+  }
+  assert.equal(large.oxygen, 0)
+  assert.equal(small.oxygen, 0)
+  assert(large.depth > 0.2 && large.depth < 25)
+  approx(small.depth, large.depth)
+  approx(small.x, large.x)
 })
 
 test('doors only open from adjacent rooms on the same floor, with persistent discovery', () => {

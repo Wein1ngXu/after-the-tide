@@ -16,6 +16,9 @@ const art: Record<SalvageId, { x: number; lift: number; shape: string }> = {
     <path d="M-13-7h4v5h5m11-3h6m-6 8h5m-25 3h6v-2h3" fill="none" stroke="#efd080" stroke-width="1.6"/>
     <circle cx="11" cy="-7" r="1.6" fill="#f5df9b"/>` },
 }
+const recoveredMetalArt = `<path d="M-14 4h28v6h-28z" fill="#a36d3f"/>
+ <path d="M-6 4v-7l5-5h7l5 5v7z" fill="#f3ba71" stroke="#523e32" stroke-width="1.6"/>
+ <circle cx="2" cy="-2" r="2.5" fill="#654c42"/>`
 const inRoom = (room: number) => salvageItems.find(item => item.room === room && !salvage.taken(item.id))
 function anchor(room: number, id: SalvageId) {
   const rect = sideviewRooms.find(r => r.id === room)!
@@ -26,7 +29,7 @@ export function paintSalvage(room: number) {
   const item = inRoom(room)
   if (!item) return ''
   const [x, y] = anchor(room, item.id)
-  return `<g class="salvage-prop" data-prop="${item.id}" transform="translate(${x} ${y})">${art[item.id].shape}</g>`
+  return `<g class="salvage-prop" data-prop="${item.id}" transform="translate(${x} ${y})">${item.id === 'metal-parts' && salvage.available(item.id) === 1 ? recoveredMetalArt : art[item.id].shape}</g>`
 }
 export function eligibleSalvage(interior: Interior) {
   const item = inRoom(interior.current)

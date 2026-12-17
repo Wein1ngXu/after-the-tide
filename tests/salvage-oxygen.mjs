@@ -25,8 +25,24 @@ async function checkStock(expected, reason) {
   if (reason) {
     const badge = page.locator(`.salvage-return[data-return="${reason}"]`)
     assert(await badge.isVisible(), `expected ${reason} return receipt`)
-    assert.match(await badge.innerText(), reason === 'oxygen' ? /耗氧.*返航/ : /安全返航/)
+    assert.match(await badge.innerText(), reason === 'oxygen' ? /耗氧|救援/ : /安全返航/)
   }
+}
+
+async function receipt(kind, kept, lost = {}) {
+  const result = page.locator(`.return-receipt[data-return="${kind}"]`)
+  await result.waitFor()
+  for (const [status, expected] of [['kept', kept], ['lost', lost]]) {
+    const units = await result.locator(`[data-receipt="${status}"] [data-unit]`).evaluateAll((nodes) =>
+      nodes.map((node) => [node.dataset.unit, Number(node.dataset.count)]))
+    assert.equal(units.length, Object.keys(expected).length)
+    assert.deepEqual(Object.fromEntries(units), expected, `receipt ${status}`)
+  }
+}
+
+async function closeReceipt() {
+  await dialog.locator('button[value=close]').click()
+  await dialog.waitFor({ state: 'hidden' })
 }
 
 async function swim(keys, until, timeout) {
@@ -81,25 +97,28 @@ try {
   assert(oxygenAtDepth > 25)
   const waitStarted = performance.now()
 
-  // Observe the actual file:// game's UI while its normal animation loop consumes
-  // the oxygen supply. Do not mutate browser state or advance/replace the clock.
-  await page.waitForFunction(() => {
+  // The actual file:// animation loop must consume the oxygen: no clock or
+  // oxygen override. Seed just the one upcoming rescue draw to keep this box.
+  const nearEmpty = await page.waitForFunction(() => {
     const remaining = document.querySelector('body.city .hud progress')?.value
-    return remaining > 0 && remaining <= 6
-  }, null, { polling: 200, timeout: 100_000 })
-  assert.equal(await page.locator('#meters').innerText(), '26.0')
-  assert(Number(await page.locator('#oxygen').innerText()) <= 6)
-  await shot('salvage-oxygen-01-near-empty')
+    if (!(remaining > 0 && remaining <= 14)) return false
+    const original = Math.random
+    Math.random = () => { Math.random = original; return 0.9 }
+    return { remaining, depth: document.querySelector('#meters')?.textContent }
+  }, null, { polling: 'raf', timeout: 100_000 })
+  const sample = await nearEmpty.jsonValue()
+  assert.equal(sample.depth, '26.0')
+  assert(sample.remaining <= 14)
+  await page.screenshot({ path: '.test-output/salvage-oxygen-01-near-empty.jpg', quality: 90 })
 
   await dialog.waitFor({ timeout: 30000 })
-  assert.match(await dialog.locator('h3').innerText(), /氧气耗尽/)
-  assert.match(await dialog.innerText(), /返回.*入库/s)
+  assert.match(await dialog.innerText(), /氧气耗尽/)
+  await receipt('oxygen', boxOnly)
   assert.equal(await page.locator('#oxygen').count(), 0, 'automatic return must leave the dive scene')
   await checkStock(boxOnly, 'oxygen')
   console.log(`At 26.0 m: oxygen ${oxygenAtDepth}% → automatic return in ${((performance.now() - waitStarted) / 1000).toFixed(1)} real seconds; box ×1 deposited`)
   await shot('salvage-oxygen-02-automatic-return-modal')
-  await dialog.getByRole('button', { name: '知道了' }).click()
-  await dialog.waitFor({ state: 'hidden' })
+  await closeReceipt()
   await checkStock(boxOnly, 'oxygen')
   await shot('salvage-oxygen-03-automatic-return-stock')
 
@@ -120,7 +139,8 @@ try {
   await click('exit')
   await checkLedger('carried', otherFinds)
   await click('base')
-  assert(!(await dialog.isVisible()), 'manual return must not show the oxygen warning modal')
+  await receipt('safe', otherFinds)
+  await closeReceipt()
   await checkStock(fullStock, 'safe')
   await shot('salvage-oxygen-04-safe-return-stock')
 
@@ -136,6 +156,7 @@ try {
   await click('exit')
   await click('base')
   await checkStock(fullStock)
+  assert(!(await dialog.isVisible()), 'empty safe return must not show a rescue modal')
   assert.deepEqual(errors, [], 'browser exceptions, console errors, or failed resources')
   console.log('Salvage: natural oxygen depletion, safe deposit, and empty return passed; steel stayed at 80')
 } finally {
