@@ -51,8 +51,19 @@ async function checkLayout(page, room, context) {
     }
     function buttonInfo(button) {
       const hit = box(button)
-      const target = document.elementFromPoint(hit.x + hit.width / 2, hit.y + hit.height / 2)
-      return { hit, correctlyTargeted: button.disabled || button.contains(target) }
+      const id = button.dataset.id || `peek${button.dataset.peek}`
+      const points = [3, hit.width / 2, hit.width - 3].flatMap((x) =>
+        [3, hit.height / 2, hit.height - 3].map((y) => [x, y]),
+      )
+      // The exact offset reproduced as an incorrect stair activation in bb8f32f.
+      if (button.matches('.hatch')) points.push([38, 7])
+      const misdirected = button.disabled ? [] : points.flatMap(([x, y]) => {
+        const target = document.elementFromPoint(hit.x + x, hit.y + y)
+        if (button.contains(target)) return []
+        const control = target?.closest('button')
+        return [`(${x},${y})→${control?.dataset.id || control?.dataset.peek || target?.tagName || 'none'}`]
+      })
+      return { id, hit, misdirected, enabled: !button.disabled }
     }
     const diver = first('.room-diver')
     return {
@@ -69,13 +80,13 @@ async function checkLayout(page, room, context) {
       frames: all('.hatch-frame').map((frame) => ({ id: `door${frame.dataset.door}`, box: box(frame) })),
       hatches: all('.hatch').map((button) => ({
         ...buttonInfo(button),
-        id: button.dataset.id,
         face: box(button.querySelector('.hatch-face')),
       })),
       otherControls: [...document.querySelectorAll('.stair-control:enabled, button[data-peek], [data-id=exit]')]
-        .map((button) => ({ ...buttonInfo(button), id: button.dataset.id || `peek${button.dataset.peek}` })),
+        .map(buttonInfo),
       bays: all('.room-cutaway').map((bay) => ({
         id: bay.dataset.room,
+        light: bay.dataset.light,
         bounds: box(bay),
         fixture: box(bay.querySelector('.room-lamp-fixture')),
         label: box(section.querySelector(`.bay-label[data-room="${bay.dataset.room}"]`)),
@@ -112,7 +123,13 @@ async function checkLayout(page, room, context) {
   'diver does not stand on the current room floor or stair landing')
 
   check(hatches.length === 5 && frames.length === 5, 'expected five hatch controls and frames')
-  for (const { id, hit, face, correctlyTargeted } of hatches) {
+  const enabledControls = [...hatches, ...otherControls].filter(({ enabled }) => enabled)
+  for (const [i, first] of enabledControls.entries()) {
+    for (const second of enabledControls.slice(i + 1)) {
+      check(!intersects(first.hit, second.hit), `${first.id} and ${second.id} hit areas overlap`)
+    }
+  }
+  for (const { id, hit, face, misdirected } of hatches) {
     const frame = frames.find((candidate) => candidate.id === id)?.box
     const cx = hit.x + hit.width / 2
     const cy = hit.y + hit.height / 2
@@ -122,24 +139,22 @@ async function checkLayout(page, room, context) {
       `${id} visible face is clipped or overlaps the diver`)
     check(frame?.visible && Math.abs(cx - (frame.x + frame.width / 2)) < 1.5 &&
       cy > frame.y && cy < frame.bottom, `${id} is misaligned with its frame`)
-    check(correctlyTargeted, `${id} hit area is intercepted by another element`)
+    check(misdirected.length === 0, `${id} hit points intercepted: ${misdirected.join(' ')}`)
   }
-  for (const { id, hit, correctlyTargeted } of otherControls) {
+  for (const { id, hit, misdirected } of otherControls) {
     check(hit.visible && hit.width >= 44 && hit.height >= 44 && contains(viewport, hit),
       `${id} is smaller than 44x44 or clipped`)
-    check(correctlyTargeted, `${id} hit area is intercepted by another element`)
+    check(misdirected.length === 0, `${id} hit points intercepted: ${misdirected.join(' ')}`)
     if (id === 'stairs') check(!intersects(hit, diver), 'stairs control overlaps the diver')
   }
 
   check(bays.length === placeNames.length, 'expected seven complete spaces')
-  for (const { id, bounds, label, fixture } of bays) {
+  for (const { id, light, bounds, label, fixture } of bays) {
     check(bounds?.visible && contains(drawing, bounds), `room ${id} is clipped`)
-    if (label) {
-      check(label.visible && contains(drawing, label), `room ${id} label is clipped or hidden`)
-      if (fixture && intersects(fixture, label)) {
-        const covered = Math.min(label.bottom, fixture.bottom) - Math.max(label.y, fixture.y)
-        check(fixture.height - covered >= 1, `room ${id} label covers its lamp fixture`)
-      }
+    if (label) check(label.visible && contains(drawing, label), `room ${id} label is clipped or hidden`)
+    if (+id <= 4 && light !== 'off') {
+      check(fixture?.visible && contains(drawing, fixture), `visited room ${id} has no measurable visible lamp fixture`)
+      check(label && !intersects(fixture, label), `room ${id} label covers its lamp fixture`)
     }
   }
 }
@@ -174,6 +189,126 @@ export function touchscreenPeek(page) {
       await cdp.detach()
     }
   }
+}
+
+async function observeFrames(page, kind) {
+  await page.evaluate((kind) => {
+    const probe = { running: true, frames: [] }
+    window.__pumpStationProbe = probe
+    function sample() {
+      if (!probe.running) return
+      const stage = document.querySelector('.elevation')
+      if (kind === 'peek') {
+        const rays = [...document.querySelectorAll('.peek-ray')].flatMap((ray) => {
+          const style = getComputedStyle(ray)
+          return style.display !== 'none' && style.visibility !== 'hidden' && Number(style.opacity) > 0.001
+            ? [[ray.dataset.port, Number(style.opacity)]] : []
+        })
+        probe.frames.push({ selected: stage?.dataset.peek, rays })
+      } else if (stage?.hasAttribute('data-moving')) {
+        const diver = stage.querySelector('.room-diver')
+        const box = diver?.getBoundingClientRect()
+        const style = diver && getComputedStyle(diver)
+        const blocked = [...document.querySelectorAll(
+          '.hatch-face, .bay-label, .stair-control, .inside header, .inside footer',
+        )].flatMap((overlay) => {
+          const paint = getComputedStyle(overlay)
+          if (!box || paint.visibility === 'hidden' || paint.display === 'none' || +paint.opacity === 0)
+            return []
+          const ui = overlay.getBoundingClientRect()
+          const width = Math.min(box.right, ui.right) - Math.max(box.left, ui.left)
+          const height = Math.min(box.bottom, ui.bottom) - Math.max(box.top, ui.top)
+          return width > 0.5 && height > 0.5
+            ? [`${overlay.dataset.id || overlay.className || overlay.tagName}: ${width.toFixed(1)}×${height.toFixed(1)}`]
+            : []
+        })
+        probe.frames.push({ y: box?.y, visible: !!box?.height && style.visibility === 'visible', blocked })
+      }
+      requestAnimationFrame(sample)
+    }
+    requestAnimationFrame(sample)
+  }, kind)
+  return () => page.evaluate(() => {
+    const probe = window.__pumpStationProbe
+    probe.running = false
+    delete window.__pumpStationProbe
+    return probe.frames
+  })
+}
+
+async function beamReady(page, port) {
+  await page.waitForFunction((port) => {
+    const stage = document.querySelector('.elevation')
+    const ray = stage?.querySelector(`.peek-ray[data-port="${port}"]`)
+    const style = ray && getComputedStyle(ray)
+    return stage?.dataset.peek === String(port) && style &&
+      style.visibility !== 'hidden' && Number(style.opacity) >= 0.92
+  }, port, { timeout: 2500 })
+}
+
+export async function probePeekSwitch(page, { touch = false, duringSwitch = async () => {} } = {}) {
+  const locators = [0, 1].map((port) => page.locator(`button[data-peek="${port}"]`))
+  const points = await Promise.all(locators.map(async (control) => {
+    const box = await control.boundingBox()
+    assert(box, 'both lobby peek controls must be visible for rapid switching')
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+  }))
+  const cdp = touch ? await page.context().newCDPSession(page) : undefined
+  async function down(port) {
+    if (cdp) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [points[port]] })
+    } else {
+      await page.mouse.move(points[port].x, points[port].y)
+      await page.mouse.down()
+    }
+  }
+  const up = () => cdp
+    ? cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    : page.mouse.up()
+  const finish = await observeFrames(page, 'peek')
+  let frames
+  try {
+    if (touch) await down(0)
+    else {
+      await locators[0].focus()
+      await page.keyboard.down('q')
+    }
+    await beamReady(page, 0)
+    if (touch) await up()
+    else await page.keyboard.up('q')
+    await down(1)
+    await duringSwitch()
+    await beamReady(page, 1)
+    await up()
+    await down(0)
+    await beamReady(page, 0)
+    await up()
+    await page.waitForFunction(() => [...document.querySelectorAll('.peek-ray')].every((ray) => {
+      const style = getComputedStyle(ray)
+      return style.visibility === 'hidden' || Number(style.opacity) === 0
+    }), null, { timeout: 2500 })
+  } finally {
+    frames = await finish()
+    if (cdp) await cdp.detach()
+  }
+  return frames
+}
+
+export async function checkRapidPeekSwitch(page, touch = false) {
+  const before = await page.locator('.inside .stock').innerText()
+  const opened = page.locator('.hatch.open')
+  const initialOpen = await opened.count()
+  const frames = await probePeekSwitch(page, { touch })
+  assert(frames.length >= 6, 'insufficient rendered peek frames sampled')
+  for (const port of ['0', '1']) {
+    assert(frames.some(({ rays }) => rays.some(([id]) => id === port)), `peek port ${port} never lit`)
+  }
+  const overlap = frames.find(({ rays }) => rays.length > 1)
+  assert(!overlap, `simultaneous peek rays during rapid switch: ${JSON.stringify(overlap)}`)
+  assert.equal(await page.locator('.inside .stock').innerText(), before, 'rapid peek changed exploration')
+  assert.equal(await opened.count(), initialOpen, 'rapid peek opened a hatch')
+  assert.equal(await page.locator('[aria-current=location]').getAttribute('data-room'), '0')
+  assert.equal(await page.locator('.elevation').getAttribute('data-peek'), null)
 }
 
 async function comparePixels(page, before, after) {
@@ -229,7 +364,8 @@ async function checkPeek(page, hold, { room, door, target, count, direction = 'l
   const otherPixels = compareOptics ? await unrelatedRoom.screenshot() : undefined
   const opacityReady = (minimum) => page.waitForFunction(({ target, minimum }) => {
     const beam = document.querySelector(`.peek-ray[data-room="${target}"]`)
-    const opacity = beam ? Number(getComputedStyle(beam).opacity) : 0
+    const style = beam && getComputedStyle(beam)
+    const opacity = style && style.visibility !== 'hidden' ? Number(style.opacity) : 0
     return minimum > 0 ? opacity >= minimum : opacity === 0
   }, { target, minimum }, { timeout: 2500 })
   await hold(button, async () => {
@@ -238,6 +374,7 @@ async function checkPeek(page, hold, { room, door, target, count, direction = 'l
     await opacityReady(0.9)
     assert(await beam.isVisible(), context)
     assert.equal(await beam.getAttribute('data-direction'), direction, `${context}: beam direction`)
+    assert.equal(await page.locator('.room-diver').getAttribute('data-facing'), direction, `${context}: diver facing`)
     assert.deepEqual(await page.locator('.peek-ray').evaluateAll((rays) =>
       rays.filter((ray) => Number(getComputedStyle(ray).opacity) > 0.05)
         .map((ray) => +ray.dataset.room)), [target], `${context}: multiple beams`)
@@ -283,6 +420,7 @@ export async function walkPumpStation(page, activate, {
   shot = async () => {},
   midStairs = async () => {},
   holdPeek = desktopPeek(page),
+  tapAt,
   priorRoom,
   testCancellation = false,
   compareOptics = false,
@@ -318,7 +456,7 @@ export async function walkPumpStation(page, activate, {
       nodes.map((node) => ({
         id: +node.dataset.room,
         state: node.dataset.light,
-        furniture: !!node.querySelector('.room-reveal use'),
+        furniture: !!node.querySelector('.room-reveal :is(use, .room-furnishings)'),
         name: document.querySelector(`.bay-label[data-room="${node.dataset.room}"]`)?.textContent,
       })),
     )
@@ -344,6 +482,7 @@ export async function walkPumpStation(page, activate, {
   async function traverseStairs(room) {
     const from = await page.locator('.room-diver').boundingBox()
     const moving = page.locator('.elevation[data-moving]')
+    const finish = await observeFrames(page, 'stairs')
     await activate('stairs')
     await moving.waitFor({ timeout: 2500 })
     assert.equal(await page.locator('.hatch:enabled, .stair-control:enabled').count(), 0)
@@ -354,6 +493,14 @@ export async function walkPumpStation(page, activate, {
       await midStairs()
     }
     await moving.waitFor({ state: 'detached', timeout: 3000 })
+    const frames = await finish()
+    assert(frames.length >= 5, 'insufficient rendered stair frames sampled')
+    const obstructed = frames.find(({ visible, blocked }) => !visible || blocked.length)
+    assert(!obstructed, `diver occluded during stair movement: ${JSON.stringify(obstructed)}`)
+    for (const [i, frame] of frames.slice(1).entries()) {
+      assert(room === 6 ? frame.y - frames[i].y <= 1 : frames[i].y - frame.y <= 1,
+        'diver reverses direction while on staircase')
+    }
     const to = await page.locator('.room-diver').boundingBox()
     assert(room === 6 ? to.y < from.y : to.y > from.y, 'diver did not change floor coordinates')
   }
@@ -362,6 +509,7 @@ export async function walkPumpStation(page, activate, {
   await shot('01-full-2f')
   await shot('02-entry-only')
   await shot('03-dark-rooms')
+  if (compareOptics) await checkRapidPeekSwitch(page)
   if (!known.has(5)) {
     await checkPeek(page, holdPeek, { room: 0, door: 1, target: 5, count: known.size, direction: 'right' },
       async () => {}, false)
@@ -374,7 +522,21 @@ export async function walkPumpStation(page, activate, {
       await checkPeek(page, holdPeek, { room: 6, door: 3, target: 2, count: known.size },
         (name) => name === '05-hold-peek' ? shot('upper-hold-peek') : Promise.resolve(), false)
 
-    if (id === 'stairs') await traverseStairs(room)
+    if (id === 'stairs') {
+      if (tapAt) {
+        const [door, across, landing] = room === 6 ? ['door1', 0, 5] : ['door3', 2, 6]
+        const hit = await page.locator(`[data-id="${door}"]`).boundingBox()
+        assert(hit, `${door} must exist to exercise formerly intercepted hit point`)
+        await tapAt(hit.x + 38, hit.y + 7)
+        assert.equal(await current.getAttribute('data-room'), String(across),
+          `${door} (38,7) must cross door, not use the stairs`)
+        assert.equal(await page.locator('.elevation[data-moving]').count(), 0,
+          `${door} (38,7) incorrectly activated the stairs`)
+        await activate(door)
+        await checkRoom(landing)
+      }
+      await traverseStairs(room)
+    }
     else await activate(id)
     known.add(room)
     await checkRoom(room)

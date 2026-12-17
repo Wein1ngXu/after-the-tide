@@ -1,4 +1,4 @@
-import { floorOf, gate, maxDepth, peekableDoors, rooms, type Dive, type Interior } from '../core/explore.ts'
+import { floorOf, gate, maxDepth, peekableDoors, rooms, stairs, type Dive, type Interior } from '../core/explore.ts'
 import { icon } from './icons.ts'
 import { root } from './base.ts'
 import { dock, peekPose, sideview } from './sideview.ts'
@@ -41,20 +41,34 @@ export function updateDive(d: Dive) {
             : `方向键 / WASD　·　游向橙色入口（深度 ${gate.depth} m）`,
   )
 }
-export function poseDiver(x: number, feet: number) {
-  root.querySelector('.room-diver')?.setAttribute('transform', `translate(${x} ${feet})`)
+export function poseDiver(x: number, feet: number, facing: 'left' | 'right' = 'right') {
+  const diver = root.querySelector<SVGGElement>('.room-diver')
+  if (!diver) return
+  diver.dataset.facing = facing
+  const mirror = facing === 'left' ? ' scale(-1 1)' : ''
+  diver.setAttribute('transform', `translate(${x} ${feet})${mirror}`)
 }
-export function updatePeek(r: Interior) {
+export function updatePeek(r: Interior, immediate = false) {
   const elevation = root.querySelector<HTMLElement>('.elevation')
   if (!elevation) return
   const active = r.peeking
+  let facing: 'left' | 'right' = 'right'
+  if (active !== undefined || immediate) {
+    // A ray may still be fading after release. Retire every other port before
+    // enabling a new one so their opacity transitions can never overlap.
+    elevation.querySelectorAll<SVGGElement>('.peek-ray').forEach((ray) => {
+      const selected = !immediate && active !== undefined && Number(ray.dataset.port) === active
+      ray.toggleAttribute('data-peek-muted', !selected)
+      if (selected && ray.dataset.direction === 'left') facing = 'left'
+    })
+  }
   if (active === undefined) delete elevation.dataset.peek
   else elevation.dataset.peek = String(active)
-  root.querySelectorAll<HTMLButtonElement>('[data-peek]').forEach((button) => {
+  root.querySelectorAll<HTMLButtonElement>('button[data-peek]').forEach((button) => {
     button.setAttribute('aria-pressed', String(active === Number(button.dataset.peek)))
   })
   const [x, y] = active === undefined ? dock(r.current) : peekPose(active, r.current)
-  if (!r.motion) poseDiver(x, y)
+  if (!r.motion) poseDiver(x, y, facing)
 }
 export function inside(r: Interior, reveal?: number) {
   // Keep the focused room control when rebuilding the scene (door traversal or resize).
@@ -69,11 +83,15 @@ export function inside(r: Interior, reveal?: number) {
     return `<button type="button" class="peek-control" data-peek="${id}" aria-pressed="false"
       aria-label="按住窥探${direction}侧门缝${i===0?'（Q）':''}">按住看${direction}门${i===0?' <kbd>Q</kbd>':''}</button>`
   }).join('')
+  const stairControl = r.motion ? '<span class="stair-status">楼梯通行中</span>'
+    : r.current === stairs[0] || r.current === stairs[1]
+      ? `<button type="button" class="stair-control" data-id="stairs">${r.current === stairs[0] ? '↑ 前往二楼' : '↓ 返回一楼'}</button>`
+      : ''
   document.body.className = 'inside'
   root.innerHTML = `<header><div class="brand">${icon('logo')}<div>沿海泵站<small>${floorOf(r.current)}F · 建筑横剖面</small></div></div>
  <div class="stock">已探索　${r.visited.size} / ${rooms.length}</div></header>
  <div class="interior-stage">${sideview(r, reveal)}</div>
- <footer><div class="hint"><span role="status"><strong>${rooms[r.current]}</strong></span>${peekControls}${r.exit ? `<button class="primary" data-id="exit">${icon('back')}离开建筑</button>` : ''}</div></footer>`
+ <footer><div class="hint"><span role="status"><strong>${rooms[r.current]}</strong></span>${peekControls}${stairControl}${r.exit ? `<button class="primary" data-id="exit">${icon('back')}离开建筑</button>` : ''}</div></footer>`
   if (focusedId || focusedPeek !== undefined) {
     const replacement = root.querySelector<HTMLButtonElement>(
       focusedId ? `button[data-id="${CSS.escape(focusedId)}"]:enabled` : `button[data-peek="${CSS.escape(focusedPeek!)}"]:enabled`,

@@ -13,11 +13,11 @@ const rooms = new Interior()
 const pressed = new Set<string>(),
   touches = new Map<number, string>()
 let peekInput: { pointer: number } | { key: string } | undefined
-function endPeek() {
-  if (!peekInput) return
+function endPeek(immediate = false) {
+  if (!peekInput && !immediate) return
   peekInput = undefined
   rooms.clearPeek()
-  updatePeek(rooms)
+  updatePeek(rooms, immediate)
 }
 function startPeek(door: number, input: NonNullable<typeof peekInput>) {
   if (scene !== 'inside' || peekInput || !rooms.peek(door)) return false
@@ -58,7 +58,7 @@ function moveStairs(keyboard: boolean) {
 }
 const dialog = document.querySelector('dialog')!
 function clearInput() {
-  endPeek()
+  endPeek(true)
   pressed.clear()
   touches.clear()
 }
@@ -131,13 +131,18 @@ root.onpointerdown = (e) => {
     touches.set(e.pointerId, button.dataset.dir)
   }
 }
-window.onpointerup = window.onpointercancel = (e) => {
+function releasePointer(e: PointerEvent, cancelled = false) {
   touches.delete(e.pointerId)
-  if (peekInput && 'pointer' in peekInput && peekInput.pointer === e.pointerId) endPeek()
+  if (peekInput && 'pointer' in peekInput && peekInput.pointer === e.pointerId) endPeek(cancelled)
 }
+window.onpointerup = (e) => releasePointer(e)
+window.onpointercancel = (e) => releasePointer(e, true)
 root.onlostpointercapture = (e) => {
-  if (peekInput && 'pointer' in peekInput && peekInput.pointer === e.pointerId) endPeek()
+  if (peekInput && 'pointer' in peekInput && peekInput.pointer === e.pointerId) endPeek(true)
 }
+root.addEventListener('focusout', () => {
+  if (peekInput && 'key' in peekInput) endPeek(true)
+})
 document.addEventListener('visibilitychange', () => { if (document.hidden) clearInput() })
 window.onblur = clearInput
 const dirs: Record<string, string> = {
@@ -150,16 +155,26 @@ const dirs: Record<string, string> = {
   KeyD: 'right',
   ArrowRight: 'right',
 }
+function peekShortcut(button?: HTMLButtonElement) {
+  const focusedPort = button?.dataset.peek ?? button?.dataset.id?.match(/^door(\d+)$/)?.[1]
+  if (focusedPort !== undefined && rooms.canPeek(Number(focusedPort))) return focusedPort
+
+  const leftPort = root.querySelector<SVGGElement>('.peek-ray[data-direction="left"]')?.dataset.port
+  if (leftPort !== undefined && rooms.canPeek(Number(leftPort))) return leftPort
+  return root.querySelector<HTMLButtonElement>('button[data-peek]:enabled')?.dataset.peek
+}
 window.onkeydown = (e) => {
   if (dialog.open || e.ctrlKey || e.metaKey || e.altKey) return
   if (scene === 'city' && dirs[e.code]) {
     pressed.add(e.code)
     e.preventDefault()
   }
-  const peekButton = e.target instanceof HTMLButtonElement ? e.target.dataset.peek : undefined
+  const focused = e.target instanceof HTMLButtonElement && root.contains(e.target)
+    ? e.target : undefined
+  const peekButton = focused?.dataset.peek
   const activation = ['Space', 'Enter', 'NumpadEnter'].includes(e.code)
   if (scene === 'inside' && (e.code === 'KeyQ' || (activation && peekButton !== undefined))) {
-    const peek = peekButton ?? root.querySelector<HTMLButtonElement>('[data-peek]')?.dataset.peek
+    const peek = e.code === 'KeyQ' ? peekShortcut(focused) : peekButton
     if (peek !== undefined) {
       e.preventDefault()
       if (!e.repeat) startPeek(Number(peek), {key:e.code})

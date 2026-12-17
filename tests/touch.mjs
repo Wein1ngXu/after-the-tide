@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
-import { checkCount, placeNames, touchscreenPeek, walkPumpStation } from './pump-station.mjs'
+import { checkCount, checkRapidPeekSwitch, placeNames, touchscreenPeek, walkPumpStation } from './pump-station.mjs'
 import { preview } from './preview.mjs'
 
 const baseline = process.argv.includes('--capture-baseline')
 const viewports = [
   { width: 844, height: 390, build: true, partial: true, stress: true },
   { width: 667, height: 375, build: true, partial: true },
-  { width: 568, height: 320 },
-  { width: 640, height: 280 },
+  { width: 568, height: 320, build: true },
+  { width: 640, height: 280, build: true },
 ]
 const cargoPoint = (width, height) => ({
   // Keep the established 844×390 deck board position as the scaled ordinate.
@@ -58,7 +58,7 @@ async function measureNavigation(cdp) {
 }
 
 for (const { width, height, build, partial, stress } of viewports) {
-  if (baseline && build) continue
+  if (baseline && height > 320) continue
   const name = `phone-${width}x${height}`
   const { browser, page, shot, errors } = await preview(width, height, true)
   const tap = (id) => page.locator(`[data-id="${id}"]`).tap({ timeout: 4000 })
@@ -69,7 +69,7 @@ for (const { width, height, build, partial, stress } of viewports) {
   const oxygen = () => page.locator('#oxygen').innerText().then(Number)
   const deck = cargoPoint(width, height)
   try {
-    if (build) {
+    if (build && !baseline) {
       assert.equal(await stock(), '80')
       if (stress) await shot('phone')
       await tap('deck')
@@ -92,6 +92,7 @@ for (const { width, height, build, partial, stress } of viewports) {
       continue
     }
     await count(1)
+    await checkRapidPeekSwitch(page, true)
 
     await shot(`${name}-entrance`)
     if (partial) {
@@ -112,6 +113,7 @@ for (const { width, height, build, partial, stress } of viewports) {
           return shot(`${name}-${phase}`)
       },
       holdPeek: touchscreenPeek(page),
+      tapAt: (x, y) => page.touchscreen.tap(x, y),
       priorRoom: partial ? 5 : undefined,
       testCancellation: true,
     })
@@ -121,13 +123,13 @@ for (const { width, height, build, partial, stress } of viewports) {
     await tap('exit')
     assert(await enter.isEnabled())
     assert.equal(await depth(), atGate)
-    if (stress) {
+    {
       // Stay at the entrance with the real click path and ensure each transition runs once.
       const before = await oxygen()
       const start = Date.now()
-      const cdp = await page.context().newCDPSession(page)
+      const cdp = stress ? await page.context().newCDPSession(page) : undefined
       try {
-        const startMetrics = await measureNavigation(cdp)
+        const startMetrics = cdp && await measureNavigation(cdp)
         for (let i = 0; i < 20; i++) {
           await tap('enter')
           await count(placeNames.length)
@@ -136,13 +138,15 @@ for (const { width, height, build, partial, stress } of viewports) {
           assert(await enter.isEnabled(), `cycle ${i + 1}: pump entrance`)
           assert.equal(await depth(), atGate, `cycle ${i + 1}: return depth`)
         }
-        const endMetrics = await measureNavigation(cdp)
-        assert.deepEqual(endMetrics.absolute, startMetrics.absolute, 'persistent listeners changed')
-        assert.equal(endMetrics.documents, startMetrics.documents, 'document count changed')
-        assert(endMetrics.nodes <= startMetrics.nodes + 64,
-          `DOM node count grew from ${startMetrics.nodes} to ${endMetrics.nodes} after collection`)
+        if (startMetrics) {
+          const endMetrics = await measureNavigation(cdp)
+          assert.deepEqual(endMetrics.absolute, startMetrics.absolute, 'persistent listeners changed')
+          assert.equal(endMetrics.documents, startMetrics.documents, 'document count changed')
+          assert(endMetrics.nodes <= startMetrics.nodes + 64,
+            `DOM node count grew from ${startMetrics.nodes} to ${endMetrics.nodes} after collection`)
+        }
       } finally {
-        await cdp.detach()
+        await cdp?.detach()
       }
       assert(await oxygen() <= before, 'oxygen unexpectedly increased while underwater')
       assert(Date.now() - start < 60_000, 'continuous transitions became unresponsive')
@@ -157,7 +161,7 @@ for (const { width, height, build, partial, stress } of viewports) {
       assert.equal(await stock(), '80')
     }
     assert.deepEqual(errors, [], 'browser exceptions, console errors, or failed resources')
-    console.log(`${name} passed: two floors, seven rooms, hold/release/touchcancel peek${build ? ', base building returned intact and dismantled' : ''}${stress ? ', 20 further reentries' : ''}`)
+    console.log(`${name} passed: two floors, seven rooms, hold/release/touchcancel peek, base building returned intact and dismantled, 20 further reentries`)
   } catch (cause) {
     throw new Error(`${name}: ${cause.message}`, { cause })
   } finally {

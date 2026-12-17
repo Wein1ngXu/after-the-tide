@@ -146,7 +146,6 @@ progress {
   height: 100%;
 }
 .bay-label,
-.stair-control,
 .hatch {
   position: absolute;
   left: var(--x);
@@ -161,6 +160,14 @@ progress {
   white-space: nowrap;
   font-size: clamp(9px, 1.35vw, 15px);
   font-weight: 700;
+}
+/* Temporarily clear annotations out of the staircase traversal path. */
+.elevation[data-moving] .bay-label { visibility: hidden; }
+.bay-label[data-unknown] {
+  padding: 0 5px;
+  color: #81aaa9;
+  background: transparent;
+  font-weight: 400;
 }
 .bay-label.here {
   background: #a0eed9;
@@ -200,7 +207,9 @@ progress {
   opacity: 1;
 }
 .hatch:disabled .hatch-face {
-  background: #34555b;
+  color: #b2ccc5;
+  background: transparent;
+  border-color: transparent;
   box-shadow: none;
 }
 .hatch:hover:enabled,
@@ -225,7 +234,9 @@ progress {
   font-size: clamp(12px, 1.4vw, 15px);
 }
 .inside .hint button {
+  border-radius: 7px;
   min-height: 44px;
+  min-width: 44px;
 }
 .inside .hint strong {
   color: var(--ice);
@@ -274,17 +285,20 @@ progress {
   }
 }
 
-/* Fixed SVG painter and unscaled buttons share a single coordinate projection. */
+/* Stairs are a footer action, never an overlay on the moving diver. */
 .stair-control {
-  width: 56px;
   min-height: 44px;
-  padding: 0 4px;
+  padding: 0 11px;
   color: #e3fff2;
-  background: #14323de8;
-  border: 1px solid #a8d3bb;
-  font-size: 12px;
+  background: #234b57;
+  border: 1px solid #78a99e;
 }
-.stair-control:active:enabled { transform: translate(-50%, -50%); }
+.stair-status {
+  color: #a1cdca;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+}
 .peek-control {
   color: #d0f8f4;
   background: #234b57;
@@ -297,6 +311,11 @@ progress {
 [data-peek='0'] .peek-ray[data-port='0'],
 [data-peek='1'] .peek-ray[data-port='1'],
 [data-peek='3'] .peek-ray[data-port='3'] { opacity: 1; }
+.elevation .peek-ray[data-peek-muted] {
+  opacity: 0;
+  visibility: hidden;
+  transition: none;
+}
 .discovering .room-reveal { animation: discover .61s ease-out both; }
 @keyframes discover { from { opacity: 0; } to { opacity: 1; } }
 .water-bubbles { animation: water-drift 8s ease-in-out infinite alternate; }
