@@ -52,7 +52,13 @@ try {
     assert.match(name, /^探索[左右]侧房间$/)
     assert(!name.includes(hiddenRoom), 'The accessible name must not reveal an unexplored room')
   }
-  await cross('door0', 'Enter', '值班室')
+  await keyboard.down('Enter')
+  try {
+    for (let i = 0; i < 5; i++) await keyboard.down('Enter')
+    assert.equal(await room(), '值班室', 'Repeated Enter must not cross back through the hatch')
+  } finally {
+    await keyboard.up('Enter')
+  }
   assert.match(await label('door0'), /入口大厅/)
   await page.evaluate(() => window.dispatchEvent(new Event('resize')))
   assert.equal(await focusedId(), 'door0', 'An indoor resize should keep the focused door')
@@ -74,8 +80,13 @@ try {
 
   await keyboard.press('Tab')
   assert.equal(await focusedId(), 'exit')
-  await keyboard.press('Enter')
-  assert.equal(await page.locator('body').getAttribute('class'), 'city')
+  await keyboard.down('Enter')
+  try {
+    for (let i = 0; i < 5; i++) await keyboard.down('Enter')
+  } finally {
+    await keyboard.up('Enter')
+  }
+  assert.equal(await page.locator('body').getAttribute('class'), 'city', 'Repeating Enter must not reenter the station')
   assert.equal(await focusedId(), 'enter')
 
   await keyboard.press('Space')

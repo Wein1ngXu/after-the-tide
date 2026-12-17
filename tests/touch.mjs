@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { walkPumpStation } from './pump-station.mjs'
 import { preview } from './preview.mjs'
 
-const baseline = process.env.PUMP_STATION_BASELINE === '1'
+const baseline = process.argv.includes('--capture-baseline')
 const viewports = [
   { width: 844, height: 390, build: true, partial: true, stress: true },
   { width: 667, height: 375, build: true, partial: true },

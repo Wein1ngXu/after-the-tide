@@ -91,9 +91,9 @@ window.onkeydown = (e) => {
     pressed.add(e.code)
     e.preventDefault()
   }
-  // Space activates the focused station control without scrolling. Handle it
-  // once here: Chromium can suppress the synthetic click on key release.
-  if (e.code === 'Space' && (scene === 'inside' || scene === 'city')) {
+  // Intercept keyboard button activation before native repeat can cross a
+  // freshly rendered hatch (or toggle between the station and the city).
+  if ((e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter') && (scene === 'inside' || scene === 'city')) {
     const button = e.target
     if (button instanceof HTMLButtonElement && root.contains(button) && !button.disabled) {
       const id = button.dataset.id
