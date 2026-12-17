@@ -359,11 +359,14 @@ progress {
 }
 .salvage-return[data-return='oxygen'] { color: #ffd592; }
 .salvage-ledger .empty-ledger { opacity: .68; }
-.salvage-ledger[data-ledger='stock'], .city .salvage-ledger {
+.salvage-ledger[data-ledger='stock'] {
   position: absolute;
   right: var(--gap);
-  top: max(62px, calc(var(--gap) + 44px));
+  top: max(62px, calc(var(--gap) + 55px));
 }
+/* City carrying and return share the header row. Keep the depth ruler clear. */
+.dive-header .salvage-ledger { margin-inline: auto; }
+.dive-header button.stock { font-size: inherit; flex-shrink: 0; }
 .inside header .salvage-ledger {
   margin-inline: auto;
 }
@@ -397,10 +400,29 @@ progress {
 .salvage-shortcut { background: #31554f; color: #ebfae5; }
 .salvage-shortcut:disabled { visibility: hidden; }
 dialog form { display: flex; justify-content: flex-end; gap: 10px; }
-dialog form button { min-height: 44px; min-width: 44px; }
+/* Scope the touch minimum to actual pickup controls, including the primary button. */
+dialog[open] form button[value],
+.inside .hint .salvage-shortcut {
+  min-height: 44px;
+  min-width: 44px;
+  border-radius: 7px;
+}
 dialog h3 span { color: #ffd592; }
 @media (max-height: 475px) and (orientation: landscape) {
   .salvage-pickup { width: 23px; height: 29px; }
   .salvage-ledger { padding: 4px 7px; gap: 5px; }
-  .salvage-ledger[data-ledger='stock'], .city .salvage-ledger { top: 54px; }
+  .salvage-ledger[data-ledger='stock'] { top: 60px; }
+  .dive-header { top: 6px; }
+}
+
+@media (max-width: 470px) {
+  .dive-header { display: grid; grid-template-columns: minmax(0, 1fr) max-content; }
+  .dive-header .salvage-ledger {
+    grid-row: 2; grid-column: 1 / -1;
+    justify-self: start;
+    margin: 0;
+    flex-wrap: wrap;
+  }
+  .city .hud { top: max(94px, 21%); }
+  .salvage-ledger[data-ledger='stock'] { top: 104px; max-width: calc(100% - var(--gap) * 2); flex-wrap: wrap; }
 }

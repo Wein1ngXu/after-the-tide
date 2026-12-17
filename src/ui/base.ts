@@ -22,7 +22,7 @@ function panel() {
     removing = tool === 'remove'
   highlight(selected, !!selected && !removing && !base.check(selected))
   root.innerHTML = `
-  <header><div class="brand">${icon('logo')}<div>潮汐之后<small>海上工程基地</small></div></div>
+  <header class="base-header"><div class="brand">${icon('logo')}<div>潮汐之后<small>海上工程基地</small></div></div>
   <nav>${Object.entries(views)
     .map(
       ([v, name]) =>

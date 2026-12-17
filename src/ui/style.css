@@ -404,3 +404,25 @@ dialog h3 {
     bottom: 10px;
   }
 }
+
+/* Keep the view switcher in its own column, not over the inventory or dive action. */
+.base-header {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
+  gap: 8px;
+}
+.base-header nav {
+  position: static;
+  transform: none;
+  justify-self: center;
+}
+@media (max-width: 740px) {
+  .base-header .stock { font-size: 12px; }
+  .base-header nav button { padding-inline: 7px; }
+  .base-header nav svg { width: 16px; }
+  .base-header .actions { gap: 5px; }
+}
+@media (max-width: 470px) {
+  .base-header { grid-template-columns: minmax(0, 1fr) max-content; }
+  .base-header nav { grid-row: 2; grid-column: 1 / -1; justify-self: start; }
+}

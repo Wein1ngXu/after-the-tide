@@ -8,9 +8,9 @@ import { dock, peekDirection, peekPose, sideview } from './sideview.ts'
 export function underwater(d: Dive) {
   document.body.className = 'city'
   root.innerHTML = `<div class="water"></div>
- <header><div class="brand">${icon('logo')}<div>沉没城区<small>沿海工业区</small></div></div>
- <button class="stock" data-id="base">${icon('back')}返回基地</button></header>
+ <header class="dive-header"><div class="brand">${icon('logo')}<div>沉没城区<small>沿海工业区</small></div></div>
  ${salvageLedger('carried')}
+ <button class="stock" data-id="base">${icon('back')}返回基地</button></header>
  <div class="hud"><div>深度　<b id="meters"></b> m　<span id="zone"></span></div>
  <div>氧气　<b id="oxygen"></b> % <progress max="100"></progress></div></div>
  <div class="scale">${[0, 8, 19, maxDepth].map((n) => `<span style="top:${((n + 6) / 36) * 100}%">— ${n} m</span>`).join('')}</div>

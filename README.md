@@ -20,7 +20,7 @@ npm.cmd ci
 npm.cmd run verify
 ```
 
-单独更新试玩版用 `npm.cmd run build`。不要直接编辑生成的 index.html。完整检查会执行类型检查、规则测试、构建、桌面浏览器、纯键盘、四种横屏触控模拟及五种视口的拾取返航，浏览器测试使用本机 Chrome，截图写入 .test-output。开发依赖与缓存不需要分发。
+单独更新试玩版用 `npm.cmd run build`。不要直接编辑生成的 index.html。完整检查会执行类型检查、规则测试、构建、桌面浏览器、纯键盘、四种横屏触控模拟及五种视口的拾取返航，浏览器测试使用本机 Chrome，截图写入 .test-output。末尾会在 26 米按实际耗氧速度等到自动返航，通常需额外约一分钟；可用 `npm run salvage:oxygen` 单独运行。开发依赖与缓存不需要分发。
 
 ## 文档
 

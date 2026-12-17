@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { pathToFileURL } from 'node:url'
 import { preview } from './preview.mjs'
 import { desktopPeek, touchscreenPeek } from './pump-station.mjs'
 
@@ -16,7 +17,90 @@ const viewports = [
   [640, 280, true],
 ]
 
+// Only this explicit forensic mode records old failures without rejecting them.
+// Normal npm run salvage / npm run verify always assert the repaired layout.
+const captureLayout = process.argv[2] === '--capture-layout'
+const captureBefore = captureLayout && process.argv[3] === 'before'
+if (captureLayout) assert(process.argv[3] === 'after' || (captureBefore && process.argv[4]),
+  'usage: npm run salvage -- --capture-layout before /path/to/old/index.html | after')
+
+async function measureLayout(page, scene) {
+  return page.evaluate((scene) => {
+    const targets = scene === 'base' ? [
+      ['view tabs', 'header nav'],
+      ['steel', 'header .actions .stock'],
+      ['dive', '[data-id=dive]'],
+      ['stock ledger', '.salvage-ledger[data-ledger=stock]'],
+    ] : [
+      ['return', '[data-id=base]'],
+      ['carried ledger', '.salvage-ledger[data-ledger=carried]'],
+      ...[0, 8, 19, 26].map((depth, i) => [
+        `${depth} m`, `.scale span:nth-child(${i + 1})`,
+      ]),
+    ]
+    const layout = Object.fromEntries(targets.map(([key, selector]) => {
+      const element = document.querySelector(selector)
+      if (!element) return [key, null]
+      const { x, y, width, height, right, bottom } = element.getBoundingClientRect()
+      const { display, visibility, opacity, fontSize } = getComputedStyle(element)
+      return [key, {
+        x, y, width, height, right, bottom, text: element.textContent.trim(),
+        fontSize: Number.parseFloat(fontSize),
+        visible: display !== 'none' && visibility === 'visible' && +opacity > 0,
+      }]
+    }))
+    return { viewport: [innerWidth, innerHeight], layout,
+      scaleCount: document.querySelectorAll('.scale span').length }
+  }, scene)
+}
+
+async function inspectLayout(page, scene, phase, shot, label) {
+  const { viewport, layout, scaleCount } = await measureLayout(page, scene)
+  const nodes = Object.entries(layout)
+  const errors = []
+  let nearest
+  if (scene === 'city' && scaleCount !== 4) errors.push(`expected four depth labels, got ${scaleCount}`)
+  for (const [key, rect] of nodes) {
+    if (!rect?.visible || rect.width <= 0 || rect.height <= 0) {
+      errors.push(`${key} is hidden or missing`)
+      continue
+    }
+    if (rect.x < -0.5 || rect.y < -0.5 ||
+      rect.right > viewport[0] + 0.5 || rect.bottom > viewport[1] + 0.5)
+      errors.push(`${key} is cropped: ${JSON.stringify(rect)}`)
+    if (!rect.text || !(rect.fontSize > 0)) errors.push(`${key} text is hidden (font-size ${rect.fontSize})`)
+    if (scene === 'city' && key.endsWith(' m') && !rect.text.endsWith(key))
+      errors.push(`depth label ${key} is missing its value: "${rect.text}"`)
+  }
+  for (const [i, [firstName, first]] of nodes.entries()) {
+    for (const [secondName, second] of nodes.slice(i + 1)) {
+      if (!first?.visible || !second?.visible) continue
+      const overlapWidth = Math.min(first.right, second.right) - Math.max(first.x, second.x)
+      const overlapHeight = Math.min(first.bottom, second.bottom) - Math.max(first.y, second.y)
+      const clearance = Math.max(-overlapWidth, -overlapHeight)
+      if (!nearest || clearance < nearest.clearance)
+        nearest = { firstName, secondName, clearance }
+      if (overlapWidth > 0.5 && overlapHeight > 0.5)
+        errors.push(`${firstName} / ${secondName}: ${overlapWidth.toFixed(2)}×${overlapHeight.toFixed(2)}px`)
+    }
+  }
+
+  await shot(`${label}-layout-${phase}-${captureBefore ? 'before' : 'after'}`)
+  const diagnostic = `${label} ${phase}: ${errors.join('; ') || 'no visible overlaps or clipping'}`
+  if (captureLayout) console.log(nearest
+    ? `${diagnostic}; nearest ${nearest.firstName} / ${nearest.secondName}: ${nearest.clearance.toFixed(2)}px clearance`
+    : diagnostic)
+  if (!captureBefore) assert.deepEqual(errors, [], diagnostic)
+}
+
+async function checkTapSize(locator, name) {
+  const box = await locator.boundingBox()
+  assert(box && box.width >= 44 && box.height >= 44,
+    `${name} must have a 44×44 CSS pixel target, got ${box?.width}×${box?.height}`)
+}
+
 for (const [width, height, touch] of viewports) {
+  if (captureLayout && touch && height > 320) continue // Desktop + the two compact repros.
   const label = `salvage-${width}x${height}`
   const { browser, page, errors, shot } = await preview(width, height, touch)
   const control = (id) => page.locator(`[data-id="${id}"]`)
@@ -116,10 +200,7 @@ for (const [width, height, touch] of viewports) {
     assert.equal(await allPickups.count(), 1, 'only the item in the current room can be picked up')
     assert(await pickup.isVisible())
     const shortcut = control('inspect-salvage')
-    if (touch) {
-      const box = await shortcut.boundingBox()
-      assert(box && box.width >= 44 && box.height >= 44, 'inspect shortcut needs a 44×44 touch target')
-    }
+    if (!captureBefore) await checkTapSize(shortcut, 'inspect shortcut')
     await activate(touch && !inWorld ? shortcut : pickup)
     await page.locator('dialog[open]').waitFor({ timeout: 3000 })
     const details = await dialog.innerText()
@@ -127,6 +208,10 @@ for (const [width, height, touch] of viewports) {
     assert.match(details, new RegExp(`[×x]\\s*${item.count}\\b`), 'inspect should show item quantity')
     assert(await take.isEnabled())
     assert(await cancel.isEnabled())
+    if (!captureBefore) {
+      await checkTapSize(take, 'take')
+      await checkTapSize(cancel, 'cancel')
+    }
     assert(await cancel.evaluate((button) => button === document.activeElement),
       'inspect should default focus to Cancel')
     await checkLedger('carried', carry)
@@ -151,18 +236,21 @@ for (const [width, height, touch] of viewports) {
   }
 
   try {
+    if (captureBefore) await page.goto(pathToFileURL(process.argv[4]).href)
     await checkLedger('stock', {})
     assert.equal(await page.locator('.stock b').innerText(), '80')
+    await inspectLayout(page, 'base', 'base-empty', shot, label)
     await action('dive')
     await checkLedger('carried', {})
+    await inspectLayout(page, 'city', 'city-empty', shot, label)
     await reachGate()
     await transit('enter', 0)
     await peekAt(0, 'sealed-supplies')
 
     await transit('door0', 1)
-    if (!touch || height === 280) await shot(`${label}-before-pickup`)
+    if (!captureBefore && (!touch || height === 280)) await shot(`${label}-before-pickup`)
     await inspect('sealed-supplies', true)
-    if (!touch || height === 280) await shot(`${label}-inspect`)
+    if (!captureBefore && (!touch || height === 280)) await shot(`${label}-inspect`)
     await activate(cancel)
     await dialog.waitFor({ state: 'hidden', timeout: 3000 })
     await checkLedger('carried', {})
@@ -180,7 +268,7 @@ for (const [width, height, touch] of viewports) {
       assert(await control('loot-sealed-supplies').isVisible(), 'Escape must leave item available')
     }
     await collect('sealed-supplies', true)
-    if (!touch || height === 280) await shot(`${label}-after-pickup`)
+    if (!captureBefore && (!touch || height === 280)) await shot(`${label}-after-pickup`)
 
     await transit('door2', 3)
     await collect('metal-parts')
@@ -202,18 +290,21 @@ for (const [width, height, touch] of viewports) {
     await transit('door3', 2)
     await collect('electronics')
     await checkLedger('carried', fullLoad)
-    await shot(`${label}-all-carried`)
+    if (!captureBefore) await shot(`${label}-all-carried`)
     await transit('door3', 6)
     await transit('stairs', 5)
     await transit('door1', 0)
     await action('exit')
     await checkLedger('carried', fullLoad)
+    await inspectLayout(page, 'city', 'city-loaded', shot, label)
     await action('base')
     await checkLedger('stock', fullLoad)
     assert(await page.locator('.salvage-return[data-return=safe]').isVisible(), 'manual return should be marked safe')
     assert.equal(await page.locator('.stock b').innerText(), '80', 'deposit must not change steel balance')
-    await shot(`${label}-deposited`)
+    await inspectLayout(page, 'base', 'base-loaded', shot, label)
+    if (!captureBefore) await shot(`${label}-deposited`)
 
+    if (captureLayout) continue
     await action('dive')
     await checkLedger('carried', {})
     await reachGate()
