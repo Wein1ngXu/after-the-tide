@@ -8,7 +8,8 @@
     "test": "node --test tests/*.test.mjs",
     "smoke": "node tests/smoke.mjs",
     "touch": "node tests/touch.mjs",
-    "verify": "npm run check && npm test && npm run build && npm run smoke && npm run touch"
+    "verify": "npm run check && npm test && npm run build && npm run smoke && npm run touch && npm run keyboard",
+    "keyboard": "node tests/keyboard.mjs"
   },
   "dependencies": {
     "three": "0.180.0"

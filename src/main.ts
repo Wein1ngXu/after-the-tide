@@ -31,7 +31,7 @@ function explain(title: string, body: string) {
   dialog.innerHTML = `<h3>${title}</h3><p>${body}</p><form method="dialog"><button class="primary">知道了</button></form>`
   dialog.showModal()
 }
-function act(id: string) {
+function act(id: string, keyboard = false) {
   if (scene === 'base') {
     if (id === 'help')
       return explain(
@@ -43,16 +43,22 @@ function act(id: string) {
       openScene('city')
     } else baseAction(id)
   } else if (scene === 'city') {
-    if (id === 'enter' && dive.near) openScene('inside')
+    if (id === 'enter' && dive.near) {
+      openScene('inside')
+      if (keyboard) root.querySelector<HTMLButtonElement>('.hatch:enabled')?.focus()
+    }
     if (id === 'base') openScene('base')
   } else {
-    if (id === 'exit' && rooms.exit) openScene('city')
+    if (id === 'exit' && rooms.exit) {
+      openScene('city')
+      if (keyboard) root.querySelector<HTMLButtonElement>('[data-id=enter]:enabled')?.focus()
+    }
     if (id.startsWith('door') && rooms.cross(Number(id.slice(4)))) inside(rooms)
   }
 }
 root.onclick = (e) => {
   const id = (e.target as Element).closest('button')?.dataset.id
-  if (id) act(id)
+  if (id) act(id, e.detail === 0)
 }
 canvas.onclick = (e) => {
   if (scene === 'base') pick(e.clientX, e.clientY)
@@ -85,8 +91,21 @@ window.onkeydown = (e) => {
     pressed.add(e.code)
     e.preventDefault()
   }
+  // Space activates the focused station control without scrolling. Handle it
+  // once here: Chromium can suppress the synthetic click on key release.
+  if (e.code === 'Space' && (scene === 'inside' || scene === 'city')) {
+    const button = e.target
+    if (button instanceof HTMLButtonElement && root.contains(button) && !button.disabled) {
+      const id = button.dataset.id
+      if (id && (scene === 'inside' || id === 'enter')) {
+        e.preventDefault()
+        if (!e.repeat) act(id, true)
+        return
+      }
+    }
+  }
   if (e.repeat) return
-  if (e.code === 'KeyE' && scene === 'city') act('enter')
+  if (e.code === 'KeyE' && scene === 'city') act('enter', true)
   if (scene === 'base') {
     if (e.code === 'KeyR') act('rotate')
     if (e.code === 'Escape') act('cancel')

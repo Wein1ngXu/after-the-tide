@@ -42,9 +42,19 @@ export function updateDive(d: Dive) {
   )
 }
 export function inside(r: Interior) {
+  // Keep the focused room control when rebuilding the scene (door traversal or resize).
+  const focused = document.activeElement
+  const focusedId =
+    focused instanceof HTMLButtonElement && root.contains(focused) ? focused.dataset.id : undefined
   document.body.className = 'inside'
   root.innerHTML = `<header><div class="brand">${icon('logo')}<div>沿海泵站<small>建筑横剖面</small></div></div>
  <div class="stock">已探索　${r.visited.size} / ${rooms.length}</div></header>
  <div class="interior-stage">${sideview(r)}</div>
  <footer><div class="hint"><span role="status">当前位置　<strong>${rooms[r.current]}</strong></span>${r.exit ? `<button class="primary" data-id="exit">${icon('back')}离开建筑</button>` : '<span class="interior-help">点击相邻房门 · 从大厅离开</span>'}</div></footer>`
+  if (focusedId) {
+    const replacement = root.querySelector<HTMLButtonElement>(
+      `button[data-id="${CSS.escape(focusedId)}"]:enabled`,
+    )
+    replacement?.focus({ preventScroll: true })
+  }
 }

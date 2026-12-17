@@ -19,6 +19,10 @@ export async function preview(width = 1280, height = 800, hasTouch = false) {
       console.error(m.text())
     }
   })
+  page.on('requestfailed', (request) => errors.push(`${request.url()}: ${request.failure()?.errorText}`))
+  page.on('response', (response) => {
+    if (response.status() >= 400) errors.push(`${response.status()} ${response.url()}`)
+  })
   await mkdir('.test-output', { recursive: true })
   await page.goto(pathToFileURL('index.html').href)
   async function shot(name) {
