@@ -56,8 +56,8 @@ function structure(interior: Interior) {
     .map((id, col) => {
       const visited = interior.visited.has(id)
       const current = interior.current === id
-      return `<g transform="translate(${edge(col)} 0)">
-      <path d="M0 139h${bay}v153H0z" fill="url(#room-wall)"/>
+      return `<g class="room-cutaway" data-room="${id}" data-light="${current ? 'active' : visited ? 'standby' : 'off'}" transform="translate(${edge(col)} 0)">
+      <path d="M0 139h${bay}v153H0z" fill="url(#${visited ? 'room-wall' : 'room-wall-off'})"/>
       <path d="M1 240h184v52H1z" fill="#485e57" opacity=".48"/>
       <path d="M0 240h186m-186-15h186" stroke="#859285" opacity=".2" stroke-width="2"/>
       <rect x="49" y="173" width="88" height="44" rx="5" fill="url(#window-water)" stroke="#435c63" stroke-width="6"/>
@@ -65,10 +65,11 @@ function structure(interior: Interior) {
       <path d="M54 177h78M93 175v39" stroke="#b4e5dc" stroke-opacity=".5" stroke-width="3"/>
       <path d="M55 183l15-7m45 37 17-9" stroke="#d9f9db" stroke-opacity=".46" stroke-width="2"/>
       <path d="M16 155h15v82" fill="none" stroke="#687d78" stroke-width="4"/>
-      <path d="M74 153h38l23 114H51z" fill="url(#lamp-light)" opacity="${current ? 0.92 : visited ? 0.55 : 0.24}"/>
-      <path d="M74 149h38l-3 6H77z" fill="${current ? '#ffdd9e' : '#b5bea0'}"/>
+      <path class="room-lamp-beam" d="M74 153h38l42 137H32z" fill="url(#lamp-light)" opacity="${current ? 1 : visited ? 0.65 : 0}"/>
+      <path class="room-lamp-fixture" d="M74 148h38l-3 7H77z" fill="${current ? '#ffefbd' : visited ? '#ffd394' : '#5e7880'}"/>
+      ${visited ? '<ellipse cx="93" cy="286" rx="65" ry="5" fill="#ffd293" opacity=".24"/>' : ''}
       ${furnishings[id]}
-      ${visited ? '' : '<path d="M2 140h182v151H2z" fill="#0c3143" opacity=".38"/>'}
+      ${visited ? '' : '<path d="M2 140h182v151H2z" fill="#0c3143" opacity=".50"/>'}
       ${current ? '<path d="M12 286v-7m0 7h35m92 0h35v-7" fill="none" stroke="#a9f7df" stroke-width="2" opacity=".75"/>' : ''}
      </g>`
     })
@@ -78,7 +79,7 @@ function structure(interior: Interior) {
     .map(
       (_, col) => `<g transform="translate(${edge(col + 1)} 0)">
       <path d="M-7 139h14v153H-7z" fill="#526c70"/><path d="M-7 140v152m14-152v152" stroke="#9bb0a6" stroke-width="1.5"/>
-      <path d="M-17 289v-56q0-9 9-9H8q9 0 9 9v56z" fill="#223d44" stroke="#698687" stroke-width="4"/>
+      <path class="hatch-frame" d="M-17 289v-56q0-9 9-9H8q9 0 9 9v56z" fill="#223d44" stroke="#698687" stroke-width="4"/>
      </g>`,
     )
     .join('')
@@ -86,9 +87,10 @@ function structure(interior: Interior) {
   return `<svg class="elevation-art" viewBox="0 0 ${width} ${height}" aria-hidden="true" focusable="false">
     <defs>
       <linearGradient id="sea-haze" x2="0" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#499eaa"/><stop offset=".56" stop-color="#245f77"/><stop offset="1" stop-color="#112e43"/></linearGradient>
-      <linearGradient id="room-wall" x2="0" y2="1"><stop stop-color="#7b8b79"/><stop offset="1" stop-color="#a09775"/></linearGradient>
+      <linearGradient id="room-wall" x2="0" y2="1"><stop stop-color="#a59776"/><stop offset="1" stop-color="#87816a"/></linearGradient>
+      <linearGradient id="room-wall-off" x2="0" y2="1"><stop stop-color="#577683"/><stop offset="1" stop-color="#4c5e66"/></linearGradient>
       <linearGradient id="window-water" x2="0" y2="1"><stop stop-color="#86d9cb"/><stop offset="1" stop-color="#387e94"/></linearGradient>
-      <linearGradient id="lamp-light" x2="0" y2="1"><stop stop-color="#ffd69a" stop-opacity=".7"/><stop offset="1" stop-color="#ffd69a" stop-opacity="0"/></linearGradient>
+      <linearGradient id="lamp-light" x2="0" y2="1"><stop stop-color="#ffd69a" stop-opacity=".86"/><stop offset="1" stop-color="#ffd69a" stop-opacity="0"/></linearGradient>
     </defs>
     <path d="M0 0h1040v410H0z" fill="url(#sea-haze)"/>
     <path d="M40 0h33l153 322h-68zM363 0h24l123 291h-45zM852 0h42L782 307h-61z" fill="#c8f8df" opacity=".09"/>

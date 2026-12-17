@@ -22,3 +22,5 @@
 ## 扩展边界
 
 库存由 Materials.spend 和 refund 接入。先校验，再扣料，最后写占地。未来可给规则层加事件用于任务和统计，不在渲染器里更新资源。迁移 Creator 时保留 core 和数值表，用 Creator 的 Mesh、相机、触控、UI 代替 Three.js 和 DOM，按场景规划 Asset Bundle。当前浏览器工程不能直接导入微信开发者工具。
+
+室内房间只从 Interior 的 current、visited、opened 与 neighbor 读取状态。SVG 剖面和 HTML 门按钮共享坐标；视图根据访问状态显示关闭、常亮和高亮三档照明，不改写领域状态。

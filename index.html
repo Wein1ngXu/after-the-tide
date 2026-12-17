@@ -4560,8 +4560,8 @@ void main() {
    <path d="M59 227h33v22H59zm39 0h29v22H98z" fill="#203e48" stroke="#a3b5a5" stroke-width="3"/>
    <path d="M64 241l7-5 6 4 10-6m16 5 6-3 4 5 9-8" stroke="#8fe8cb" stroke-width="2" fill="none"/>
    <path d="M65 256h11m7 0h11m7 0h11" stroke="#ffc981" stroke-width="3"/><path d="M92 271h12m-6 0v19" stroke="#b39578" stroke-width="5"/>`],vg=[54,113,190,241,390,456,577,630,750,810,925,987].map((i,t)=>{let e=36+t*43%127,n=27+t*19%44;return`<path d="M${i} 346v-${e}h${n}v${e}z" fill="${t%2?"#226074":"#2c6d7b"}"/>
-      <path d="M${i+8} ${355-e}h${n-16}m-${n-16} 11h${n-16}" stroke="#73b2ab" stroke-opacity=".28" stroke-width="3" stroke-dasharray="4 5"/>`}).join(""),yg=Array.from({length:65},(i,t)=>{let e=(t*137+13)%bl,n=15+t*83%365;return`<circle cx="${e}" cy="${n}" r="${t%6===0?2.3:1.1}" opacity="${.17+t%4*.11}"/>`}).join(""),Yo='<g fill="none" stroke-linecap="round"><path d="M0 0q-12-26 0-45t-2-42m2 87q11-22 5-37t12-34M0 0q-28-21-25-39" stroke="#318871" stroke-width="6"/><path d="M0 0q6-16 1-27m-1 27q-12-30-9-46" stroke="#60a48a" stroke-width="3"/></g>';function Mg(i){let t=ls.map((s,r)=>{let o=i.visited.has(s),a=i.current===s;return`<g transform="translate(${$s(r)} 0)">
-      <path d="M0 139h${Tl}v153H0z" fill="url(#room-wall)"/>
+      <path d="M${i+8} ${355-e}h${n-16}m-${n-16} 11h${n-16}" stroke="#73b2ab" stroke-opacity=".28" stroke-width="3" stroke-dasharray="4 5"/>`}).join(""),yg=Array.from({length:65},(i,t)=>{let e=(t*137+13)%bl,n=15+t*83%365;return`<circle cx="${e}" cy="${n}" r="${t%6===0?2.3:1.1}" opacity="${.17+t%4*.11}"/>`}).join(""),Yo='<g fill="none" stroke-linecap="round"><path d="M0 0q-12-26 0-45t-2-42m2 87q11-22 5-37t12-34M0 0q-28-21-25-39" stroke="#318871" stroke-width="6"/><path d="M0 0q6-16 1-27m-1 27q-12-30-9-46" stroke="#60a48a" stroke-width="3"/></g>';function Mg(i){let t=ls.map((s,r)=>{let o=i.visited.has(s),a=i.current===s;return`<g class="room-cutaway" data-room="${s}" data-light="${a?"active":o?"standby":"off"}" transform="translate(${$s(r)} 0)">
+      <path d="M0 139h${Tl}v153H0z" fill="url(#${o?"room-wall":"room-wall-off"})"/>
       <path d="M1 240h184v52H1z" fill="#485e57" opacity=".48"/>
       <path d="M0 240h186m-186-15h186" stroke="#859285" opacity=".2" stroke-width="2"/>
       <rect x="49" y="173" width="88" height="44" rx="5" fill="url(#window-water)" stroke="#435c63" stroke-width="6"/>
@@ -4569,20 +4569,22 @@ void main() {
       <path d="M54 177h78M93 175v39" stroke="#b4e5dc" stroke-opacity=".5" stroke-width="3"/>
       <path d="M55 183l15-7m45 37 17-9" stroke="#d9f9db" stroke-opacity=".46" stroke-width="2"/>
       <path d="M16 155h15v82" fill="none" stroke="#687d78" stroke-width="4"/>
-      <path d="M74 153h38l23 114H51z" fill="url(#lamp-light)" opacity="${a?.92:o?.55:.24}"/>
-      <path d="M74 149h38l-3 6H77z" fill="${a?"#ffdd9e":"#b5bea0"}"/>
+      <path class="room-lamp-beam" d="M74 153h38l42 137H32z" fill="url(#lamp-light)" opacity="${a?1:o?.65:0}"/>
+      <path class="room-lamp-fixture" d="M74 148h38l-3 7H77z" fill="${a?"#ffefbd":o?"#ffd394":"#5e7880"}"/>
+      ${o?'<ellipse cx="93" cy="286" rx="65" ry="5" fill="#ffd293" opacity=".24"/>':""}
       ${xg[s]}
-      ${o?"":'<path d="M2 140h182v151H2z" fill="#0c3143" opacity=".38"/>'}
+      ${o?"":'<path d="M2 140h182v151H2z" fill="#0c3143" opacity=".50"/>'}
       ${a?'<path d="M12 286v-7m0 7h35m92 0h35v-7" fill="none" stroke="#a9f7df" stroke-width="2" opacity=".75"/>':""}
      </g>`}).join(""),e=ls.slice(1).map((s,r)=>`<g transform="translate(${$s(r+1)} 0)">
       <path d="M-7 139h14v153H-7z" fill="#526c70"/><path d="M-7 140v152m14-152v152" stroke="#9bb0a6" stroke-width="1.5"/>
-      <path d="M-17 289v-56q0-9 9-9H8q9 0 9 9v56z" fill="#223d44" stroke="#698687" stroke-width="4"/>
+      <path class="hatch-frame" d="M-17 289v-56q0-9 9-9H8q9 0 9 9v56z" fill="#223d44" stroke="#698687" stroke-width="4"/>
      </g>`).join(""),n=$s(ls.indexOf(i.current))+52;return`<svg class="elevation-art" viewBox="0 0 ${bl} ${Hh}" aria-hidden="true" focusable="false">
     <defs>
       <linearGradient id="sea-haze" x2="0" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#499eaa"/><stop offset=".56" stop-color="#245f77"/><stop offset="1" stop-color="#112e43"/></linearGradient>
-      <linearGradient id="room-wall" x2="0" y2="1"><stop stop-color="#7b8b79"/><stop offset="1" stop-color="#a09775"/></linearGradient>
+      <linearGradient id="room-wall" x2="0" y2="1"><stop stop-color="#a59776"/><stop offset="1" stop-color="#87816a"/></linearGradient>
+      <linearGradient id="room-wall-off" x2="0" y2="1"><stop stop-color="#577683"/><stop offset="1" stop-color="#4c5e66"/></linearGradient>
       <linearGradient id="window-water" x2="0" y2="1"><stop stop-color="#86d9cb"/><stop offset="1" stop-color="#387e94"/></linearGradient>
-      <linearGradient id="lamp-light" x2="0" y2="1"><stop stop-color="#ffd69a" stop-opacity=".7"/><stop offset="1" stop-color="#ffd69a" stop-opacity="0"/></linearGradient>
+      <linearGradient id="lamp-light" x2="0" y2="1"><stop stop-color="#ffd69a" stop-opacity=".86"/><stop offset="1" stop-color="#ffd69a" stop-opacity="0"/></linearGradient>
     </defs>
     <path d="M0 0h1040v410H0z" fill="url(#sea-haze)"/>
     <path d="M40 0h33l153 322h-68zM363 0h24l123 291h-45zM852 0h42L782 307h-61z" fill="#c8f8df" opacity=".09"/>
