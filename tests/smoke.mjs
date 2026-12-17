@@ -39,7 +39,7 @@ try {
   const oxygenAtGate = Number(await page.locator('#oxygen').innerText())
   await page.keyboard.press('e')
   await shot('inside')
-  await walkPumpStation(page, click, () => shot('control-room'))
+  await walkPumpStation(page, click, () => shot('control-room'), () => shot('first-discovery'))
   await shot('rooms')
   await click('exit')
   assert(await page.locator('[data-id=enter]').isEnabled())

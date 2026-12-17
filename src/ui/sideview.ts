@@ -11,28 +11,42 @@ const edge = (column: number) => start + column * bay
 const position = (x: number, y: number) => `--x:${(100 * x) / width}%;--y:${(100 * y) / height}%`
 
 const furnishings = [
-  // Airlock: diving suit hooks, life ring, and a bench.
+  // Airlock: pressure hatch, locker, wayfinding, and a bench.
   `<path d="M55 239h28v52H55z" fill="#769c9e"/><path d="M60 247h18m-18 8h18m-18 8h18" stroke="#afd0c4" stroke-width="2"/>
+   <path d="M148 291v-46q0-8 8-8h14q8 0 8 8v46z" fill="#283f46" stroke="#93a19a" stroke-width="3"/>
+   <circle cx="163" cy="261" r="8" fill="#496d70" stroke="#c0ccc0" stroke-width="2"/><path d="M163 254v14m-7-7h14" stroke="#cfaa70" stroke-width="2"/>
+   <path d="M146 223h33v10h-33z" fill="#416b64"/><path d="M152 228h18m-4-3 4 3-4 3" stroke="#c2e7ce" stroke-width="1.5" fill="none"/>
    <circle cx="124" cy="211" r="16" fill="#df815e"/><circle cx="124" cy="211" r="8" fill="#576e68"/><path d="M123 196v7m0 16v7m-15-15h7m17 0h7" stroke="#ffe0a7" stroke-width="4"/>
    <path d="M109 268h29v8h-29z" fill="#af815d"/><path d="M112 276v15m23-15v15" stroke="#34484a" stroke-width="4"/>`,
-  // Duty room: bookcase, desk, radio and a chair.
+  // Duty room: filing drawers, desk, computer and chair.
   `<path d="M52 215h31v76H52z" fill="#765846"/><path d="M51 215h33m-33 24h33m-33 24h33m-33 28h33" stroke="#ba956a" stroke-width="4"/>
    <path d="M57 221h5v15h-5zm9-2h5v17h-5zm8 3h4v14h-4zm-17 23h6v15h-6zm10 4h11v11H67z" fill="#cbb774"/>
    <path d="M91 260h45v7H91z" fill="#b6885f"/><path d="M96 267v24m35-24v24" stroke="#34484a" stroke-width="4"/>
-   <path d="M111 249h18v11h-18z" fill="#364850"/><path d="M122 248l4-10" stroke="#7fa7a3"/><circle cx="124" cy="254" r="2" fill="#ffc575"/>`,
-  // Equipment: twin pump cylinders joined by a service pipe.
+   <rect x="103" y="239" width="23" height="15" rx="2" fill="#293f49" stroke="#93aaa2" stroke-width="2"/>
+   <path d="M107 244h13m-13 4h8" stroke="#91d4bb" stroke-width="1.5"/><path d="M115 254v5m-5 0h10" stroke="#39535b" stroke-width="2"/>
+   <path d="M52 270h31m-31 11h31m-20-6h9m-9 10h9" stroke="#ccb596" stroke-width="2"/>
+   <path d="M152 265v10h-13m4 2v13m-6 0h12" stroke="#354c55" stroke-width="4" fill="none"/><path d="M149 259h6v13h-6zM137 274h15v4h-15z" fill="#be8b62"/>`,
+  // Equipment: twin pump cylinders, isolation valve and electrical controls.
   `<path d="M62 249v-22h58v22" fill="none" stroke="#b0845b" stroke-width="7"/><circle cx="90" cy="227" r="7" fill="#d8c58a"/>
    <rect x="51" y="247" width="34" height="44" rx="8" fill="#6d9e94"/><rect x="98" y="247" width="34" height="44" rx="8" fill="#739c91"/>
+   <circle cx="90" cy="227" r="6" fill="none" stroke="#ad553e" stroke-width="2"/><path d="M84 227h12m-6-6v12" stroke="#ad553e" stroke-width="2"/>
+   <path d="M150 238h24v22h-24z" fill="#344b53" stroke="#9ab2ab" stroke-width="2"/><path d="M154 242h16v6h-16z" fill="#82cbaa"/><path d="M154 254h4m3 0h4m3 0h2" stroke="#dfae71" stroke-width="2"/>
    <path d="M53 260h30m-30 17h30m17-17h30m-30 17h30" stroke="#3e696b" stroke-width="5"/><path d="M48 286h88v5H48z" fill="#2c474c"/>`,
   // Workshop: pegboard, tool silhouettes and a lit workbench.
   `<path d="M56 218h72v34H56z" fill="#647a71" stroke="#a5a58a" stroke-width="2"/>
    <path d="M69 225v17m17 1l8-14m15-2v15m-31-16h-17" stroke="#d9b879" stroke-width="3" stroke-linecap="round"/>
    <path d="M47 258h93v8H47z" fill="#bb8e62"/><path d="M52 266h31v25H52zm57 0h26v25h-26z" fill="#48676a"/>
-   <path d="M58 274h18m39 0h14" stroke="#92b0a7" stroke-width="2"/><path d="M101 258l6-12h11l5 12" fill="#b86c48"/>`,
+   <path d="M58 274h18m39 0h14" stroke="#92b0a7" stroke-width="2"/>
+   <path d="M101 258v-10h21v10z" fill="#b86c48"/><path d="M107 248v-4h9v4m-14 4h19" fill="none" stroke="#f1c587" stroke-width="2"/>
+   <path d="M145 291v-26h24v26z" fill="#446169" stroke="#92b0a7" stroke-width="2"/><path d="M150 273h14m-14 8h14" stroke="#c9b285" stroke-width="2"/>
+   <path d="M85 256h9m-4-5v10" stroke="#bac5b7" stroke-width="3"/>`,
   // Control room: a bank of displays, status lights and a stool.
   `<path d="M53 252h80l8 12H46zM53 264h81v27H53z" fill="#48656d"/>
    <path d="M59 227h33v22H59zm39 0h29v22H98z" fill="#203e48" stroke="#a3b5a5" stroke-width="3"/>
    <path d="M64 241l7-5 6 4 10-6m16 5 6-3 4 5 9-8" stroke="#8fe8cb" stroke-width="2" fill="none"/>
+   <path d="M144 231h23v29h-23z" fill="#324a51" stroke="#a3b5a5" stroke-width="2"/>
+   <path d="M160 231l7-13m-17 20h11m-11 5h11m-11 5h6" stroke="#87b7ad" stroke-width="2"/>
+   <circle cx="161" cy="253" r="2" fill="#ffcc81"/>
    <path d="M65 256h11m7 0h11m7 0h11" stroke="#ffc981" stroke-width="3"/><path d="M92 271h12m-6 0v19" stroke="#b39578" stroke-width="5"/>`,
 ]
 
@@ -60,12 +74,12 @@ function structure(interior: Interior) {
       <path d="M0 139h${bay}v153H0z" fill="url(#${visited ? 'room-wall' : 'room-wall-off'})"/>
       <path d="M1 240h184v52H1z" fill="#485e57" opacity=".48"/>
       <path d="M0 240h186m-186-15h186" stroke="#859285" opacity=".2" stroke-width="2"/>
+      <path d="M16 155h15v82" fill="none" stroke="#687d78" stroke-width="4"/>
+      <path class="room-lamp-beam" d="M74 153h38l42 137H32z" fill="url(#lamp-light)" opacity="${current ? 1 : visited ? 0.65 : 0}"/>
       <rect x="49" y="173" width="88" height="44" rx="5" fill="url(#window-water)" stroke="#435c63" stroke-width="6"/>
       <path d="M51 211h84v-12h-11v-7h-10v14h-9v-19h-13v17H81v-10H69v9H51z" fill="#286b79" opacity=".85"/>
       <path d="M54 177h78M93 175v39" stroke="#b4e5dc" stroke-opacity=".5" stroke-width="3"/>
       <path d="M55 183l15-7m45 37 17-9" stroke="#d9f9db" stroke-opacity=".46" stroke-width="2"/>
-      <path d="M16 155h15v82" fill="none" stroke="#687d78" stroke-width="4"/>
-      <path class="room-lamp-beam" d="M74 153h38l42 137H32z" fill="url(#lamp-light)" opacity="${current ? 1 : visited ? 0.65 : 0}"/>
       <path class="room-lamp-fixture" d="M74 148h38l-3 7H77z" fill="${current ? '#ffefbd' : visited ? '#ffd394' : '#5e7880'}"/>
       ${visited ? '<ellipse cx="93" cy="286" rx="65" ry="5" fill="#ffd293" opacity=".24"/>' : ''}
       ${furnishings[id]}

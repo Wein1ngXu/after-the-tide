@@ -11,7 +11,7 @@ const route = [
   ['door1', '入口大厅', 5, ['door0', 'door1']],
 ]
 
-export async function walkPumpStation(page, activate, atControlRoom) {
+export async function walkPumpStation(page, activate, atControlRoom, atFirstDiscovery = async () => {}) {
   const current = page.locator('[aria-current=location]')
   const art = page.locator('.elevation-art')
   const stock = page.locator('.inside .stock')
@@ -60,6 +60,7 @@ export async function walkPumpStation(page, activate, atControlRoom) {
   for (const [door, room, count, neighbors] of route) {
     await activate(door)
     await checkRoom(room, count, neighbors)
+    if (count === 2) await atFirstDiscovery()
     if (room === '控制室') await atControlRoom()
   }
   assert.deepEqual(await page.locator('.bay-label').allTextContents(), [
