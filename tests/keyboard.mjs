@@ -45,13 +45,22 @@ try {
 
   for (const [id, direction, hiddenRoom] of [
     ['door0', /左/, '值班室'],
-    ['door1', /右/, '设备间'],
+    ['door1', /右/, '一楼楼梯间'],
   ]) {
     const name = await label(id)
     assert.match(name, direction)
     assert.match(name, /^探索[左右]侧房间$/)
     assert(!name.includes(hiddenRoom), 'The accessible name must not reveal an unexplored room')
   }
+  await keyboard.down('q')
+  try {
+    assert.equal(await page.locator('.elevation').getAttribute('data-peek'), '0')
+    assert.equal(await room(), '入口大厅')
+    assert.match(await page.locator('.inside .stock').innerText(), /1 \/ 7/)
+  } finally {
+    await keyboard.up('q')
+  }
+  assert.equal(await page.locator('.elevation').getAttribute('data-peek'), null)
   await keyboard.down('Enter')
   try {
     for (let i = 0; i < 5; i++) await keyboard.down('Enter')
@@ -63,23 +72,42 @@ try {
   await page.evaluate(() => window.dispatchEvent(new Event('resize')))
   assert.equal(await focusedId(), 'door0', 'An indoor resize should keep the focused door')
 
-  await keyboard.press('Shift+Tab')
+  await tabTo('door2')
   await cross('door2', 'Space', '检修间')
   await cross('door2', 'Enter', '值班室')
-  await keyboard.press('Tab')
+  await tabTo('door0')
   await cross('door0', 'Space', '入口大厅')
   assert.match(await label('door0'), /值班室/)
   await keyboard.press('Tab')
-  await cross('door1', 'Enter', '设备间')
-  await keyboard.press('Tab')
-  await cross('door3', 'Space', '控制室')
-  await cross('door3', 'Enter', '设备间')
-  await keyboard.press('Shift+Tab')
+  await cross('door1', 'Enter', '一楼楼梯间')
+  await tabTo('stairs')
+  await keyboard.down('Enter')
+  try {
+    await page.locator('.elevation[data-moving]').waitFor()
+    for (let i = 0; i < 5; i++) await keyboard.down('Enter')
+    await page.locator('.elevation:not([data-moving])').waitFor()
+    assert.equal(await room(), '二楼楼梯间')
+    assert.equal(await focusedId(), 'stairs')
+    // Repeat after the next landing has regained focus must not begin the reverse trip.
+    await keyboard.down('Enter')
+    assert.equal(await room(), '二楼楼梯间')
+    assert.equal(await page.locator('.elevation[data-moving]').count(), 0)
+  } finally {
+    await keyboard.up('Enter')
+  }
+  await tabTo('door3')
+  await cross('door3', 'Space', '设备间')
+  await tabTo('door4')
+  await cross('door4', 'Enter', '控制室')
+  await cross('door4', 'Enter', '设备间')
+  await tabTo('door3')
+  await cross('door3', 'Enter', '二楼楼梯间')
+  await tabTo('stairs')
+  await cross('stairs', 'Space', '一楼楼梯间')
+  await tabTo('door1')
   await cross('door1', 'Space', '入口大厅')
-  assert.match(await page.locator('.inside .stock').innerText(), /5 \/ 5/)
-
-  await keyboard.press('Tab')
-  assert.equal(await focusedId(), 'exit')
+  assert.match(await page.locator('.inside .stock').innerText(), /7 \/ 7/)
+  await tabTo('exit')
   await keyboard.down('Enter')
   try {
     for (let i = 0; i < 5; i++) await keyboard.down('Enter')
@@ -92,9 +120,9 @@ try {
   await keyboard.press('Space')
   assert.equal(await room(), '入口大厅')
   assert.equal(await focusedId(), 'door0')
-  assert.match(await page.locator('.inside .stock').innerText(), /5 \/ 5/)
+  assert.match(await page.locator('.inside .stock').innerText(), /7 \/ 7/)
   assert.deepEqual(errors, [])
-  console.log('Keyboard traversal and focus across all five pump station rooms passed')
+  console.log('Keyboard traversal and focus across all seven pump station spaces passed')
 } finally {
   await browser.close()
 }

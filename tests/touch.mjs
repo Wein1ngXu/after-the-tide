@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { walkPumpStation } from './pump-station.mjs'
+import { checkCount, placeNames, touchscreenPeek, walkPumpStation } from './pump-station.mjs'
 import { preview } from './preview.mjs'
 
 const baseline = process.argv.includes('--capture-baseline')
@@ -63,8 +63,7 @@ for (const { width, height, build, partial, stress } of viewports) {
   const { browser, page, shot, errors } = await preview(width, height, true)
   const tap = (id) => page.locator(`[data-id="${id}"]`).tap({ timeout: 4000 })
   const stock = () => page.locator('.stock b').innerText()
-  const count = (n) => page.locator('.inside .stock').innerText()
-    .then((value) => assert.match(value, new RegExp(`${n} / 5`)))
+  const count = (n) => checkCount(page, n)
   const enter = page.locator('[data-id=enter]')
   const depth = () => page.locator('#meters').innerText()
   const oxygen = () => page.locator('#oxygen').innerText().then(Number)
@@ -86,12 +85,13 @@ for (const { width, height, build, partial, stress } of viewports) {
     await reachGate(page)
     const atGate = await depth()
     await tap('enter')
-    await count(1)
     if (baseline) {
-      for (const id of ['door1', 'door3']) await tap(id)
-      await shot(`${name}-before`)
+      await shot(`${name}-baseline-entrance`)
+      await tap('exit')
+      await tap('base')
       continue
     }
+    await count(1)
 
     await shot(`${name}-entrance`)
     if (partial) {
@@ -105,13 +105,16 @@ for (const { width, height, build, partial, stress } of viewports) {
       await tap('enter')
       await count(2)
     }
-    await walkPumpStation(
-      page,
-      tap,
-      () => shot(`${name}-control-room`),
-      () => shot(`${name}-first-discovery`),
-      partial ? '设备间' : undefined,
-    )
+    await walkPumpStation(page, tap, {
+      shot: (phase) => {
+        if (phase === '05-hold-peek') return shot(`13-${name}-peek`)
+        if (phase === 'upper-hold-peek' || phase === '11-upper-landing' || phase === '12-all-rooms')
+          return shot(`${name}-${phase}`)
+      },
+      holdPeek: touchscreenPeek(page),
+      priorRoom: partial ? 5 : undefined,
+      testCancellation: true,
+    })
     await shot(`${name}-all-rooms`)
     if (stress) await shot('phone-room')
 
@@ -127,7 +130,7 @@ for (const { width, height, build, partial, stress } of viewports) {
         const startMetrics = await measureNavigation(cdp)
         for (let i = 0; i < 20; i++) {
           await tap('enter')
-          await count(5)
+          await count(placeNames.length)
           assert.equal(await page.locator('[data-id=exit]').count(), 1, `cycle ${i + 1}: exit`)
           await tap('exit')
           assert(await enter.isEnabled(), `cycle ${i + 1}: pump entrance`)
@@ -154,7 +157,7 @@ for (const { width, height, build, partial, stress } of viewports) {
       assert.equal(await stock(), '80')
     }
     assert.deepEqual(errors, [], 'browser exceptions, console errors, or failed resources')
-    console.log(`${name} passed: all five rooms explored${build ? ', base building returned intact and dismantled' : ''}${stress ? ', 20 further reentries' : ''}`)
+    console.log(`${name} passed: two floors, seven rooms, hold/release/touchcancel peek${build ? ', base building returned intact and dismantled' : ''}${stress ? ', 20 further reentries' : ''}`)
   } catch (cause) {
     throw new Error(`${name}: ${cause.message}`, { cause })
   } finally {

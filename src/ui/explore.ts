@@ -1,7 +1,7 @@
-import { gate, maxDepth, rooms, type Dive, type Interior } from '../core/explore.ts'
+import { floorOf, gate, maxDepth, peekableDoors, rooms, type Dive, type Interior } from '../core/explore.ts'
 import { icon } from './icons.ts'
 import { root } from './base.ts'
-import { sideview } from './sideview.ts'
+import { dock, peekPose, sideview } from './sideview.ts'
 
 export function underwater(d: Dive) {
   document.body.className = 'city'
@@ -41,20 +41,44 @@ export function updateDive(d: Dive) {
             : `方向键 / WASD　·　游向橙色入口（深度 ${gate.depth} m）`,
   )
 }
-export function inside(r: Interior) {
+export function poseDiver(x: number, feet: number) {
+  root.querySelector('.room-diver')?.setAttribute('transform', `translate(${x} ${feet})`)
+}
+export function updatePeek(r: Interior) {
+  const elevation = root.querySelector<HTMLElement>('.elevation')
+  if (!elevation) return
+  const active = r.peeking
+  if (active === undefined) delete elevation.dataset.peek
+  else elevation.dataset.peek = String(active)
+  root.querySelectorAll<HTMLButtonElement>('[data-peek]').forEach((button) => {
+    button.setAttribute('aria-pressed', String(active === Number(button.dataset.peek)))
+  })
+  const [x, y] = active === undefined ? dock(r.current) : peekPose(active, r.current)
+  if (!r.motion) poseDiver(x, y)
+}
+export function inside(r: Interior, reveal?: number) {
   // Keep the focused room control when rebuilding the scene (door traversal or resize).
   const focused = document.activeElement
   const focusedId =
     focused instanceof HTMLButtonElement && root.contains(focused) ? focused.dataset.id : undefined
+  const focusedPeek = focused instanceof HTMLButtonElement && root.contains(focused)
+    ? focused.dataset.peek : undefined
+  const peeks = [...peekableDoors].filter((id) => r.canPeek(id))
+  const peekControls = peeks.map((id, i) => {
+    const direction = id === 1 ? '右' : '左'
+    return `<button type="button" class="peek-control" data-peek="${id}" aria-pressed="false"
+      aria-label="按住窥探${direction}侧门缝${i===0?'（Q）':''}">按住看${direction}门${i===0?' <kbd>Q</kbd>':''}</button>`
+  }).join('')
   document.body.className = 'inside'
-  root.innerHTML = `<header><div class="brand">${icon('logo')}<div>沿海泵站<small>建筑横剖面</small></div></div>
+  root.innerHTML = `<header><div class="brand">${icon('logo')}<div>沿海泵站<small>${floorOf(r.current)}F · 建筑横剖面</small></div></div>
  <div class="stock">已探索　${r.visited.size} / ${rooms.length}</div></header>
- <div class="interior-stage">${sideview(r)}</div>
- <footer><div class="hint"><span role="status">当前位置　<strong>${rooms[r.current]}</strong></span>${r.exit ? `<button class="primary" data-id="exit">${icon('back')}离开建筑</button>` : '<span class="interior-help">点击相邻房门 · 从大厅离开</span>'}</div></footer>`
-  if (focusedId) {
+ <div class="interior-stage">${sideview(r, reveal)}</div>
+ <footer><div class="hint"><span role="status"><strong>${rooms[r.current]}</strong></span>${peekControls}${r.exit ? `<button class="primary" data-id="exit">${icon('back')}离开建筑</button>` : ''}</div></footer>`
+  if (focusedId || focusedPeek !== undefined) {
     const replacement = root.querySelector<HTMLButtonElement>(
-      `button[data-id="${CSS.escape(focusedId)}"]:enabled`,
+      focusedId ? `button[data-id="${CSS.escape(focusedId)}"]:enabled` : `button[data-peek="${CSS.escape(focusedPeek!)}"]:enabled`,
     )
     replacement?.focus({ preventScroll: true })
   }
+  updatePeek(r)
 }

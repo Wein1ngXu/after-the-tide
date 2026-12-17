@@ -1,8 +1,9 @@
 import { canvas, resize, drawBase } from './view/world.ts'
 import { root, showBase, baseAction, pick } from './ui/base.ts'
-import { Dive, Interior } from './core/explore.ts'
+import { Dive, Interior, stairs } from './core/explore.ts'
 import { createCity } from './view/city.ts'
-import { inside, underwater, updateDive } from './ui/explore.ts'
+import { inside, poseDiver, underwater, updateDive, updatePeek } from './ui/explore.ts'
+import { stairPath } from './ui/sideview-layout.ts'
 
 type Scene = 'base' | 'city' | 'inside'
 let scene: Scene = 'base',
@@ -11,8 +12,53 @@ let dive = new Dive()
 const rooms = new Interior()
 const pressed = new Set<string>(),
   touches = new Map<number, string>()
+let peekInput: { pointer: number } | { key: string } | undefined
+function endPeek() {
+  if (!peekInput) return
+  peekInput = undefined
+  rooms.clearPeek()
+  updatePeek(rooms)
+}
+function startPeek(door: number, input: NonNullable<typeof peekInput>) {
+  if (scene !== 'inside' || peekInput || !rooms.peek(door)) return false
+  peekInput = input
+  updatePeek(rooms)
+  return true
+}
+function moveStairs(keyboard: boolean) {
+  const before = rooms.visited.size
+  if (!rooms.beginStairs()) return
+  endPeek()
+  const moving = rooms.motion!
+  inside(rooms)
+  if (keyboard) root.querySelector<HTMLElement>('.elevation')?.setAttribute('aria-busy', 'true')
+  const path = moving.from === stairs[0] ? [...stairPath] : [...stairPath].reverse()
+  const distances = path.slice(1).map(([x,y],i) => Math.hypot(x-path[i][0],y-path[i][1]))
+  const length = distances.reduce((a,b) => a+b, 0)
+  const started = performance.now()
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
+  function frame(now: number) {
+    if (rooms.motion !== moving || scene !== 'inside') return
+    const t = reduced ? 1 : Math.min(1, (now-started)/960)
+    if (t >= 1) {
+      rooms.finishStairs()
+      inside(rooms, rooms.visited.size > before ? rooms.current : undefined)
+      if (keyboard) root.querySelector<HTMLButtonElement>('[data-id=stairs]')?.focus({preventScroll:true})
+      return
+    }
+    let left = length * t
+    let i = 0
+    while (left > distances[i] && i < distances.length - 1) left -= distances[i++]
+    const [x,y] = path[i]
+    const mix = left / distances[i]
+    poseDiver(x + (path[i+1][0]-x)*mix, y + (path[i+1][1]-y)*mix)
+    requestAnimationFrame(frame)
+  }
+  requestAnimationFrame(frame)
+}
 const dialog = document.querySelector('dialog')!
 function clearInput() {
+  endPeek()
   pressed.clear()
   touches.clear()
 }
@@ -36,7 +82,7 @@ function act(id: string, keyboard = false) {
     if (id === 'help')
       return explain(
         '操作说明',
-        '选择楼层和建筑，点击格子预览。绿色可建，红色表示冲突。按 R 旋转，确认后扣除钢材。用拆除工具点选建筑底部并确认。Esc 取消。<br><br>下潜后用 WASD、方向键或屏幕按钮游向泵站。靠近后按 E 进入。浮至海面恢复氧气。室内通过房门移动，返回大厅即可离开。',
+        '选择楼层和建筑，点击格子预览。绿色可建，红色表示冲突。按 R 旋转，确认后扣除钢材。用拆除工具点选建筑底部并确认。Esc 取消。<br><br>下潜后用 WASD、方向键或屏幕按钮游向泵站。靠近后按 E 进入。浮至海面恢复氧气。室内通过相邻房门移动；按住 Q 或窥探按钮查看门后，松开复原。楼梯可上下两层，返回一楼大厅即可离开。',
       )
     if (id === 'dive') {
       dive = new Dive()
@@ -53,7 +99,14 @@ function act(id: string, keyboard = false) {
       openScene('city')
       if (keyboard) root.querySelector<HTMLButtonElement>('[data-id=enter]:enabled')?.focus()
     }
-    if (id.startsWith('door') && rooms.cross(Number(id.slice(4)))) inside(rooms)
+    if (id === 'stairs') return moveStairs(keyboard)
+    if (id.startsWith('door')) {
+      const before = rooms.visited.size
+      if (rooms.cross(Number(id.slice(4)))) {
+        endPeek()
+        inside(rooms, rooms.visited.size > before ? rooms.current : undefined)
+      }
+    }
   }
 }
 root.onclick = (e) => {
@@ -68,12 +121,24 @@ canvas.onpointermove = (e) => {
 }
 root.onpointerdown = (e) => {
   const button = (e.target as Element).closest('button')
+  if (button?.dataset.peek !== undefined && e.button === 0 && startPeek(Number(button.dataset.peek), {pointer:e.pointerId})) {
+    button.setPointerCapture(e.pointerId)
+    e.preventDefault()
+    return
+  }
   if (button?.dataset.dir) {
     button.setPointerCapture(e.pointerId)
     touches.set(e.pointerId, button.dataset.dir)
   }
 }
-window.onpointerup = window.onpointercancel = (e) => touches.delete(e.pointerId)
+window.onpointerup = window.onpointercancel = (e) => {
+  touches.delete(e.pointerId)
+  if (peekInput && 'pointer' in peekInput && peekInput.pointer === e.pointerId) endPeek()
+}
+root.onlostpointercapture = (e) => {
+  if (peekInput && 'pointer' in peekInput && peekInput.pointer === e.pointerId) endPeek()
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) clearInput() })
 window.onblur = clearInput
 const dirs: Record<string, string> = {
   KeyW: 'up',
@@ -90,6 +155,16 @@ window.onkeydown = (e) => {
   if (scene === 'city' && dirs[e.code]) {
     pressed.add(e.code)
     e.preventDefault()
+  }
+  const peekButton = e.target instanceof HTMLButtonElement ? e.target.dataset.peek : undefined
+  const activation = ['Space', 'Enter', 'NumpadEnter'].includes(e.code)
+  if (scene === 'inside' && (e.code === 'KeyQ' || (activation && peekButton !== undefined))) {
+    const peek = peekButton ?? root.querySelector<HTMLButtonElement>('[data-peek]')?.dataset.peek
+    if (peek !== undefined) {
+      e.preventDefault()
+      if (!e.repeat) startPeek(Number(peek), {key:e.code})
+      return
+    }
   }
   // Intercept keyboard button activation before native repeat can cross a
   // freshly rendered hatch (or toggle between the station and the city).
@@ -111,7 +186,10 @@ window.onkeydown = (e) => {
     if (e.code === 'Escape') act('cancel')
   }
 }
-window.onkeyup = (e) => pressed.delete(e.code)
+window.onkeyup = (e) => {
+  pressed.delete(e.code)
+  if (peekInput && 'key' in peekInput && peekInput.key === e.code) endPeek()
+}
 window.onresize = () => {
   resize()
   openScene(scene)

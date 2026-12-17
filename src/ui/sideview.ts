@@ -1,12 +1,6 @@
-import { rooms, type Interior } from '../core/explore.ts'
-import { icon } from './icons.ts'
+import { doors, peekableDoors, rooms, stairs, type Interior } from '../core/explore.ts'
+import { sideviewDoors, sideviewRooms, sideviewWidth as width, sideviewHeight as height, stairPath, validateSideviewLayout } from './sideview-layout.ts'
 
-import { sideviewDoors, sideviewOrder as order } from './sideview-layout.ts'
-const width = 1040
-const height = 410
-const start = 55
-const bay = 186
-const edge = (column: number) => start + column * bay
 const position = (x: number, y: number) => `--x:${(100 * x) / width}%;--y:${(100 * y) / height}%`
 
 const furnishings: Record<string, string> = {
@@ -48,116 +42,185 @@ const furnishings: Record<string, string> = {
    <circle cx="161" cy="253" r="2" fill="#ffcc81"/>
    <path d="M65 256h11m7 0h11m7 0h11" stroke="#ffc981" stroke-width="3"/><path d="M92 271h12m-6 0v19" stroke="#b39578" stroke-width="5"/>`,
 }
-const doorIndices = sideviewDoors(Object.keys(furnishings))
+const stairLine = stairPath.map(([x, y]) => `${x},${y}`).join(' ')
+const stairArt = `<g fill="none">
+  <polyline points="${stairLine}" stroke="#152630" stroke-width="13"/>
+  <polyline points="${stairLine}" stroke="#678482" stroke-width="7" stroke-linejoin="round"/>
+  <polyline points="${stairLine}" stroke="#b4b59d" stroke-width="2"/>
+  <g stroke="#c0ae83" stroke-width="2" opacity=".65">
+  ${stairPath.slice(1).map(([x,y], i) => {
+    const [a,b] = stairPath[i]
+    return Array.from({length: Math.max(1,Math.round(Math.abs(x-a)/10))}, (_,n) => {
+      const t = n / Math.max(1,Math.round(Math.abs(x-a)/10))
+      return `<path d="M${a+(x-a)*t-4} ${b+(y-b)*t}h8"/>`
+    }).join('')
+  }).join('')}
+  </g>
+  <polyline points="${stairPath.map(([x,y]) => `${x},${y-30}`).join(' ')}" stroke="#93b1a8" stroke-width="3"/>
+  ${stairPath.map(([x,y]) => `<path d="M${x} ${y}v-30" stroke="#85a29a" stroke-width="2"/>`).join('')}
+  <path d="M714 266v65h-12m-143-75v91" stroke="#557674" stroke-width="3"/><path d="M702 330v-13h-8v13z" fill="#edac65"/>
+</g>`
+furnishings['一楼楼梯间'] = `<path d="M22 227h84v12H22z" fill="#405254"/><path d="M34 222h37v8H34z" fill="#eb9c58"/>
+  <rect x="58" y="249" width="36" height="25" rx="2" fill="#657f80" stroke="#b4c1af" stroke-width="2"/>
+  <path d="M63 256h24m-18 7h8" stroke="#c3dac9" stroke-width="2"/><path d="M76 249v-11h27v-22" fill="none" stroke="#7b966e" stroke-width="3"/>`
+furnishings['二楼楼梯间'] = `<path d="M32 208h65v13H32zM29 281h44v10H29z" fill="#597274"/><path d="M72 210h17v5H72z" fill="#d59560"/><path d="M25 261v-41h15" stroke="#99ad98" fill="none" stroke-width="4"/>`
+validateSideviewLayout(Object.keys(furnishings))
 
-const skyline = [54, 113, 190, 241, 390, 456, 577, 630, 750, 810, 925, 987]
-  .map((x, i) => {
-    const h = 36 + ((i * 43) % 127)
-    const w = 27 + ((i * 19) % 44)
-    return `<path d="M${x} 346v-${h}h${w}v${h}z" fill="${i % 2 ? '#226074' : '#2c6d7b'}"/>
-      <path d="M${x + 8} ${355 - h}h${w - 16}m-${w - 16} 11h${w - 16}" stroke="#73b2ab" stroke-opacity=".28" stroke-width="3" stroke-dasharray="4 5"/>`
-  })
-  .join('')
-const particles = Array.from({ length: 65 }, (_, i) => {
-  const x = (i * 137 + 13) % width
-  const y = 15 + ((i * 83) % 365)
-  return `<circle cx="${x}" cy="${y}" r="${i % 6 === 0 ? 2.3 : 1.1}" opacity="${0.17 + (i % 4) * 0.11}"/>`
+const byId = (id: number) => sideviewRooms.find((r) => r.id === id)!
+const staircase = (id: number) => stairs.some((landing) => landing === id)
+const center = (r: ReturnType<typeof byId>) => r.x + r.w / 2
+export const dock = (id: number): readonly [number, number] => {
+  if (id === stairs[0]) return stairPath[0]
+  if (id === stairs[1]) return stairPath[stairPath.length - 1]
+  const r = byId(id)
+  return [center(r), r.y + r.h]
+}
+
+export function peekPose(door: number, from: number): readonly [number, number] {
+  const {x,y} = sideviewDoors[door]
+  return [x + (center(byId(from)) > x ? 27 : -27), y+32]
+}
+
+const skyline = Array.from({ length: 25 }, (_, i) => {
+  const x = i * 33 - 22
+  const h = 55 + ((i * 37) % 170)
+  const w = 18 + ((i * 19) % 37)
+  const y = 414 - h
+  return `<path d="M${x} 418V${y+12}h8v-12h${w-8}v${h+4}Z" fill="${i % 3 ? '#24566a' : '#4a7f89'}" opacity="${i%3 ? .76 : .44}"/>
+    <path d="M${x+6} ${y+23}h${w-10}m${10-w} 12h${w-10}m${10-w} 12h${w-10}" stroke="#84c5c3" stroke-opacity=".22" stroke-width="3" stroke-dasharray="3 5"/>`
 }).join('')
-const kelp = `<g fill="none" stroke-linecap="round"><path d="M0 0q-12-26 0-45t-2-42m2 87q11-22 5-37t12-34M0 0q-28-21-25-39" stroke="#318871" stroke-width="6"/><path d="M0 0q6-16 1-27m-1 27q-12-30-9-46" stroke="#60a48a" stroke-width="3"/></g>`
+const particles = Array.from({ length: 58 }, (_, i) =>
+  `<circle cx="${(i * 137 + 13) % width}" cy="${(i * 83) % height}" r="${i % 6 === 0 ? 1.9 : .8}" opacity="${.18+(i%4)*.09}"/>`).join('')
+const kelp = `<g fill="none" stroke-linecap="round"><path d="M0 0q-12-26 0-45t-2-42m2 87q11-22 5-37t12-34M0 0q-28-21-25-39" stroke="#2b6b61" stroke-width="6"/><path d="M0 0q6-16 1-27m-1 27q-12-30-9-46" stroke="#579786" stroke-width="3"/></g>`
+const silt = Array.from({length: 48}, (_,i) => `<path d="M${i*17} ${420+(i*13)%45}l6 -3 8 1 2 4z" fill="${i%2?'#2f555f':'#1c3946'}"/>`).join('')
 
-function structure(interior: Interior) {
-  const roomsArt = order
-    .map((id, col) => {
-      const visited = interior.visited.has(id)
-      const current = interior.current === id
-      return `<g class="room-cutaway" data-room="${id}" data-light="${current ? 'active' : visited ? 'standby' : 'off'}" transform="translate(${edge(col)} 0)">
-      <path d="M0 139h${bay}v153H0z" fill="url(#${visited ? 'room-wall' : 'room-wall-off'})"/>
-      <path d="M1 240h184v52H1z" fill="#485e57" opacity=".48"/>
-      <path d="M0 240h186m-186-15h186" stroke="#859285" opacity=".2" stroke-width="2"/>
-      <path d="M16 155h15v82" fill="none" stroke="#687d78" stroke-width="4"/>
-      <path class="room-lamp-beam" d="M74 153h38l42 137H32z" fill="url(#lamp-light)" opacity="${current ? 1 : visited ? 0.65 : 0}"/>
-      <rect x="49" y="173" width="88" height="44" rx="5" fill="url(#window-water)" stroke="#435c63" stroke-width="6"/>
-      <path d="M51 211h84v-12h-11v-7h-10v14h-9v-19h-13v17H81v-10H69v9H51z" fill="#286b79" opacity=".85"/>
-      <path d="M54 177h78M93 175v39" stroke="#b4e5dc" stroke-opacity=".5" stroke-width="3"/>
-      <path d="M55 183l15-7m45 37 17-9" stroke="#d9f9db" stroke-opacity=".46" stroke-width="2"/>
-      <path class="room-lamp-fixture" d="M74 148h38l-3 7H77z" fill="${current ? '#ffefbd' : visited ? '#ffd394' : '#5e7880'}"/>
-      ${visited ? '<ellipse cx="93" cy="286" rx="65" ry="5" fill="#ffd293" opacity=".24"/>' : ''}
-      ${furnishings[rooms[id]]}
-      ${visited ? '' : '<path d="M2 140h182v151H2z" fill="#0c3143" opacity=".50"/>'}
-      ${current ? '<path d="M12 286v-7m0 7h35m92 0h35v-7" fill="none" stroke="#a9f7df" stroke-width="2" opacity=".75"/>' : ''}
-     </g>`
-    })
-    .join('')
-  const bulkheads = order
-    .slice(1)
-    .map(
-      (_, col) => `<g transform="translate(${edge(col + 1)} 0)">
-      <path d="M-7 139h14v153H-7z" fill="#526c70"/><path d="M-7 140v152m14-152v152" stroke="#9bb0a6" stroke-width="1.5"/>
-      <path class="hatch-frame" d="M-17 289v-56q0-9 9-9H8q9 0 9 9v56z" fill="#223d44" stroke="#698687" stroke-width="4"/>
-     </g>`,
-    )
-    .join('')
-  const diverX = edge(order.indexOf(interior.current)) + bay / 2
+function roomArt(r: ReturnType<typeof byId>) {
+  const {id,x,y,w,h} = r
+  const wx = w*.35
+  const ww = Math.min(w*.52,112)
+  const steps = staircase(id)
+  return `<g transform="translate(${x} ${y})">
+    <rect width="${w}" height="${h}" fill="url(#room-wall)"/>
+    <path d="M0 ${h-50}h${w}v50H0Z" fill="#3e5955" opacity=".51"/>
+    <path d="M0 ${h-50}h${w}M0 24h${w}M${w-18} 24v${h-24}" stroke="#93a296" stroke-opacity=".33" stroke-width="2"/>
+    <path d="M14 ${h-15}v-${h-40}h${w-34}" fill="none" stroke="#475f60" stroke-width="4"/>
+    ${steps ? '' : `<rect x="${wx}" y="33" width="${ww}" height="42" rx="4" fill="url(#window-water)" stroke="#54747c" stroke-width="5"/>
+    <path d="M${wx+3} 72v-11h10v-9h13v11h10v-20h15v14h13v-8h7v23z" fill="#2f7687"/>
+    <path d="M${wx+4} 38h${ww-8}m-${ww/2} 0v34" stroke="#aee5d6" stroke-opacity=".58" stroke-width="2"/>
+    <g transform="translate(${w*.38} -1)">
+    <path class="room-lamp-beam" d="M0 15h38l49 ${h-15}H-41z" fill="url(#lamp-light)"/>
+    <path class="room-lamp-fixture" d="M0 7h38l-3 8H3z" fill="#ffdea1"/>
+    </g>`}
+    <g transform="translate(${(w-180)/2} ${h-291})" class="room-furnishings">${furnishings[rooms[id]]}</g>
+    </g>`
+}
+
+function optics(interior: Interior) {
+  return [...peekableDoors].flatMap((door) => doors[door].map((target) => {
+    const r = byId(target)
+    const {x,y} = sideviewDoors[door]
+    const at = y-10
+    const sign = center(r) > x ? 1 : -1
+    const end = x+sign*r.w*.82
+    const polygon = `${x},${at-3} ${end},${at-70} ${end},${at+53} ${x},${at+3}`
+    const id = `p${door}-${target}`
+    return {
+      defs:`<clipPath id="${id}-room"><rect x="${r.x+6}" y="${r.y+2}" width="${r.w-12}" height="${r.h-3}"/></clipPath>
+      <linearGradient id="${id}-far" gradientUnits="userSpaceOnUse" x1="${x}" y1="${at}" x2="${end}" y2="${at}"><stop stop-color="#fff"/><stop offset=".57" stop-color="#fff" stop-opacity=".85"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+      <mask id="${id}-fade" x="0" y="0" width="780" height="470" maskUnits="userSpaceOnUse" mask-type="alpha"><polygon points="${polygon}" fill="url(#${id}-far)" filter="url(#optical-edge)"/></mask>`,
+      markup: interior.neighbor(door) === target && !interior.visited.has(target)
+        ? `<g class="peek-ray" data-direction="${sign > 0 ? 'right' : 'left'}" data-port="${door}" data-room="${target}" clip-path="url(#${id}-room)">
+         <g mask="url(#${id}-fade)">
+          <use href="#room-content-${target}"/>
+          <rect width="780" height="470" fill="#91e3ec" opacity=".2"/>
+          <g fill="#d7fff4">${Array.from({length: 10}, (_,i) => `<circle cx="${x+sign*(16+(i*15)%110)}" cy="${at-40+(i*17)%65}" r="${i%2?.8:1.5}" opacity=".75"/>`).join('')}</g>
+         </g></g>` : '',
+    }
+  }))
+}
+
+function structure(interior: Interior, revealing?: number) {
+  const rays = optics(interior)
+  const roomsArt = sideviewRooms.map((r) => {
+    const visited = interior.visited.has(r.id)
+    const active = interior.current === r.id
+    return `<g class="room-cutaway${revealing === r.id?' discovering':''}" data-room="${r.id}" data-light="${active ? 'active' : visited ? 'standby' : 'off'}">
+    <rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" fill="url(#unseen)"/>
+    <path d="M${r.x+6} ${r.y+9}h${r.w-12}m0 0v${r.h-17}" stroke="#2d4a58" opacity=".55" fill="none" stroke-width="2"/>
+    ${visited ? `<g class="room-reveal"><use href="#room-content-${r.id}"/>${active?'':`<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" fill="#10212c" opacity=".49"/>`}</g>` : ''}
+    </g>`
+  }).join('')
+  const bulkheads = sideviewDoors.map(({x,y},id) => {
+    const r=byId(doors[id][0])
+    return `<g transform="translate(${x} ${y})">
+      <path d="M-6 ${r.y-y}h12v${r.h}H-6z" fill="#587177"/><path d="M-6 ${r.y-y}v${r.h}" stroke="#889892" opacity=".6"/>
+      <path class="hatch-frame" data-door="${id}" d="M-14 31v-49q0-8 8-8H6q8 0 8 8v49z" fill="${interior.opened.has(id) ? '#42716b' : '#223c46'}" stroke="#718b88" stroke-width="3"/>
+      ${peekableDoors.has(id)?'<path d="M-11 -10h22" stroke="#99d0cc" stroke-width="3"/>':''}
+    </g>`
+  }).join('')
+  const [dx,dy]=dock(interior.current)
   return `<svg class="elevation-art" viewBox="0 0 ${width} ${height}" aria-hidden="true" focusable="false">
     <defs>
-      <linearGradient id="sea-haze" x2="0" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#499eaa"/><stop offset=".56" stop-color="#245f77"/><stop offset="1" stop-color="#112e43"/></linearGradient>
-      <linearGradient id="room-wall" x2="0" y2="1"><stop stop-color="#a59776"/><stop offset="1" stop-color="#87816a"/></linearGradient>
-      <linearGradient id="room-wall-off" x2="0" y2="1"><stop stop-color="#577683"/><stop offset="1" stop-color="#4c5e66"/></linearGradient>
-      <linearGradient id="window-water" x2="0" y2="1"><stop stop-color="#86d9cb"/><stop offset="1" stop-color="#387e94"/></linearGradient>
-      <linearGradient id="lamp-light" x2="0" y2="1"><stop stop-color="#ffd69a" stop-opacity=".86"/><stop offset="1" stop-color="#ffd69a" stop-opacity="0"/></linearGradient>
+      <linearGradient id="sea-haze" x2="0" y2="1"><stop stop-color="#377b8c"/><stop offset=".57" stop-color="#24596e"/><stop offset="1" stop-color="#0d2a3b"/></linearGradient>
+      <linearGradient id="room-wall" x2="0" y2="1"><stop stop-color="#a29376"/><stop offset="1" stop-color="#698378"/></linearGradient>
+      <linearGradient id="unseen" x2="0" y2="1"><stop stop-color="#0a1d2a"/><stop offset="1" stop-color="#102938"/></linearGradient>
+      <linearGradient id="window-water" x2="0" y2="1"><stop stop-color="#83cbbe"/><stop offset="1" stop-color="#376c84"/></linearGradient>
+      <linearGradient id="lamp-light" x2="0" y2="1"><stop stop-color="#ffe1a4" stop-opacity=".82"/><stop offset="1" stop-color="#ffd69a" stop-opacity="0"/></linearGradient>
+      <filter id="optical-edge"><feGaussianBlur stdDeviation="3.5"/></filter>
+      ${sideviewRooms.map(r=>`<g id="room-content-${r.id}">${roomArt(r)}</g>`).join('')}
+      <clipPath id="stair-established"><path d="M550 75h180v148H550z M550 223h180v162H550z"/></clipPath>
+      <clipPath id="stair-bottom"><rect x="550" y="232" width="180" height="153"/></clipPath>
+      ${rays.map(r=>r.defs).join('')}
     </defs>
-    <path d="M0 0h1040v410H0z" fill="url(#sea-haze)"/>
-    <path d="M40 0h33l153 322h-68zM363 0h24l123 291h-45zM852 0h42L782 307h-61z" fill="#c8f8df" opacity=".09"/>
+    <rect width="780" height="470" fill="url(#sea-haze)"/>
+    <path d="M27 0h62l172 411H150zM307 0h31l111 371h-51zM658 0h41L566 405h-62z" fill="#b5e9d9" opacity=".12"/>
     ${skyline}
-    <path d="M0 366q75-25 164-12t170 0q205-35 378 3t328-9v62H0z" fill="#173c4c"/>
-    <path d="M0 386q138-36 300-18t250 12q228-30 490 6v24H0z" fill="#102d3e"/>
-    <g fill="#c2f6ea">${particles}</g>
-    <g fill="none" stroke="#8ddacc" opacity=".65"><circle cx="38" cy="213" r="5"/><circle cx="28" cy="193" r="3"/><circle cx="43" cy="174" r="6"/><circle cx="1010" cy="212" r="4"/><circle cx="997" cy="187" r="6"/><circle cx="1016" cy="159" r="3"/></g>
-    <ellipse cx="520" cy="352" rx="486" ry="28" fill="#092734" opacity=".68"/>
-    <path d="M58 306h924v30l-934 5z" fill="#3e565d"/><path d="M75 335h34v32H75zm192 0h29v24h-29zm243 0h29v29h-29zm238 0h29v24h-29zm181 0h34v31h-34z" fill="#304951"/>
-    <path d="M48 131h944v174H48z" fill="#425d63"/>
-    ${roomsArt}${bulkheads}
-    <path d="M40 130l22-19h258l11-15h378l11 15h258l22 19v10H40z" fill="#586f73" stroke="#acc3b5" stroke-width="2"/>
-    <path d="M49 130h942M333 105h374M57 300h925" stroke="#b0c3b4" opacity=".76" stroke-width="3"/>
-    <path d="M49 291h942v13H49z" fill="#425c64"/>
-    <path d="M66 306h908" stroke="#78918c" stroke-width="3" stroke-dasharray="21 6"/>
-    <path d="M493 307h54l-7 13h-40z" fill="#bf925a"/>
-    <path d="M374 111v-26h33v26m240 0V83h32v28" fill="#526e73" stroke="#7d9b97" stroke-width="3"/>
-    <path d="M388 86V69h35v9m240 5V66h24v9" fill="none" stroke="#7d9b97" stroke-width="5"/>
-    <rect x="463" y="109" width="114" height="21" rx="3" fill="#354f59" stroke="#97aaa0"/>
-    <text x="520" y="123" text-anchor="middle" fill="#c9ddcd" font-size="10" font-weight="700" letter-spacing="2.5">PUMP STATION</text>
-    <g class="room-diver" data-room="${interior.current}" transform="translate(${diverX} 272)" stroke="#273d43" stroke-width="2">
-      <ellipse cy="19" rx="14" ry="3" fill="#2d4547" stroke="none"/><rect x="-11" y="-3" width="7" height="18" rx="3" fill="#9eb7b1"/>
-      <path d="M-5 4h11v10l3 4H1l-2-7-2 7h-7l4-6z" fill="#d78545"/><rect x="-8" y="-13" width="17" height="18" rx="7" fill="#f6bf70"/>
-      <path d="M0-9h8v7H0z" fill="#80cfcb"/><path d="M-6 8h12" stroke="#f9d798"/>
+    <path d="M0 411q139-27 215-11t216 3q218-33 349 10v57H0z" fill="#244955"/>
+    <path d="M0 438q138-26 287-10t231 5q130-27 262 5v32H0z" fill="#142d3c"/>
+    ${silt}<g fill="#b9e9e3" class="water-dust">${particles}</g>
+    <g class="water-bubbles" fill="none" stroke="#88cdcb" opacity=".64"><circle cx="26" cy="237" r="5"/><circle cx="15" cy="213" r="3"/><circle cx="33" cy="194" r="6"/><circle cx="750" cy="287" r="4"/><circle cx="759" cy="259" r="6"/><circle cx="744" cy="230" r="3"/></g>
+    <ellipse cx="388" cy="415" rx="359" ry="21" fill="#102b38"/>
+    <path d="M46 386h687v25H46zM82 409h28v24H82zm190 0h22v19h-22zm283 0h24v23h-24zm127 0h26v25h-26z" fill="#415e64"/>
+    <path d="M43 69h694v320H43z" fill="#5a7073"/>
+    ${roomsArt}${rays.map(r=>r.markup).join('')}${bulkheads}
+    <path d="M44 222h514v12H44zM705 223h31v11h-31zM44 385h693v9H44z" fill="#738882"/>
+    <path d="M48 227h505m157 0h21M55 391h672" stroke="#304b55" stroke-dasharray="13 4" stroke-width="2"/>
+    ${interior.visited.has(stairs[0]) ? `<g clip-path="url(#${interior.visited.has(stairs[1]) || interior.motion ? 'stair-established':'stair-bottom'})">${stairArt}</g>` : ''}
+    <path d="M35 67l27-19h155l15-13h259l16 13h210l29 19v8H35z" fill="#607779" stroke="#a8b7aa" stroke-width="2"/>
+    <path d="M38 66h704M230 45h263" stroke="#a7bbaa" stroke-width="2"/>
+    <path d="M268 48V24h34v24m168 0V16h34v39" fill="#59757a" stroke="#7a9b99" stroke-width="4"/>
+    <path d="M286 24V14h37v14m165-12h36v13M737 160h15v165h-15m-698-84H26V363h22" fill="none" stroke="#537a7b" stroke-width="6"/>
+    <path d="M49 111l9 5-9 12m682 197-8 8 6 10m-456 53 9-4 7 11 10 2M147 410l9-10 7 7" fill="none" stroke="#b38164" stroke-width="2" opacity=".86"/>
+    <text x="390" y="61" text-anchor="middle" fill="#e0e8d4" font-size="11" font-weight="700" letter-spacing="3.4">COASTAL PUMP STATION / 07</text>
+    <path d="M478 386h48l-6 14h-37z" fill="#a97f55" stroke="#e7bc84" stroke-width="2"/>
+    <path d="M502 423v-17m-7 7 7-7 7 7" stroke="#dfc484" fill="none" stroke-width="2"/>
+    <text x="502" y="439" text-anchor="middle" fill="#b5c6b6" font-size="13" letter-spacing="2">入口</text>
+    <g class="room-diver" data-room="${interior.current}" transform="translate(${dx} ${dy})" stroke="#1a3137" stroke-width="2">
+      <ellipse cy="-1" rx="15" ry="2.5" fill="#173941" stroke="none"/><rect x="-12" y="-28" width="8" height="23" rx="3" fill="#a3bfad"/>
+      <path d="M-6-13H7v8l5 4H1l-3-8-2 8H-13l5-6z" fill="#dd934e"/>
+      <rect x="-9" y="-38" width="20" height="25" rx="9" fill="#ffc37b"/><path d="M-1-34h10v11H-1z" fill="#85d9d4"/><path d="M-8-17h15" stroke="#ffe2aa"/>
     </g>
-    <g transform="translate(34 367)">${kelp}</g><g transform="translate(163 382) scale(.53)">${kelp}</g>
-    <g transform="translate(990 374) scale(-1.08 1.00)">${kelp}</g><g transform="translate(1024 381) scale(.58)">${kelp}</g>
+    <g transform="translate(36 423)">${kelp}</g><g transform="translate(139 455) scale(.52)">${kelp}</g>
+    <g transform="translate(751 429) scale(-.93 .91)">${kelp}</g><g transform="translate(770 465) scale(.58)">${kelp}</g>
     </svg>`
 }
 
-export function sideview(interior: Interior) {
-  const labels = order
-    .map((id, column) => {
-      const visited = interior.visited.has(id)
-      const current = interior.current === id
-      return `<div class="bay-label${current ? ' here' : ''}" data-room="${id}" style="${position(edge(column) + bay / 2, 50)}" ${current ? 'aria-current="location"' : ''}>${visited ? rooms[id] : '未探索'}</div>`
-    })
-    .join('')
-  const controls = doorIndices.map((index, column) => {
-      const to = interior.neighbor(index)
-      const opened = interior.opened.has(index)
-      const leftward = interior.current === order[column + 1]
-      const direction = leftward ? 'back' : 'arrow'
-      const label = to === undefined
-        ? '非相邻房门'
-        : !interior.visited.has(to)
-          ? `探索${leftward ? '左' : '右'}侧房间`
-          : `${to === 0 ? '返回' : '前往'}${rooms[to]}`
-      return `<button type="button" class="hatch${opened ? ' open' : ''}" data-id="door${index}"
-      style="${position(edge(column + 1), 260)}" ${to === undefined ? 'disabled' : ''}
-      aria-label="${label}"><span class="hatch-face" aria-hidden="true">${opened && to !== undefined ? icon(direction) : '门'}</span></button>`
-    })
-    .join('')
-  return `<section class="elevation" aria-label="沿海泵站建筑侧面">${structure(interior)}${labels}${controls}</section>`
+export function sideview(interior: Interior, revealing?: number) {
+  const labels = sideviewRooms.map(({id,x,y,w}) => {
+    const visited=interior.visited.has(id)
+    const current=interior.current===id
+    return `<div class="bay-label${current?' here':''}" data-room="${id}" style="${position(x+w*.47,y+9)}" ${current?'aria-current="location"':''}>${visited?rooms[id]:'未探索'}</div>`
+  }).join('')
+  const hatches = sideviewDoors.map(({x,y},id) => {
+    const to=interior.neighbor(id)
+    const direction=to!==undefined && center(byId(to))<x?'左':'右'
+    const label=to===undefined?'非相邻房门':interior.visited.has(to)?`${to===0?'返回':'前往'}${rooms[to]}`:`探索${direction}侧房间`
+    return `<button type="button" class="hatch${interior.opened.has(id)?' open':''}" data-id="door${id}" style="${position(x,y)}" ${to===undefined||interior.motion?'disabled':''}
+      aria-label="${label}"><span class="hatch-face" aria-hidden="true">${interior.opened.has(id)?(to===undefined?'·':direction==='左'?'‹':'›'):'门'}</span></button>`
+  }).join('')
+  const [x,y]=dock(interior.current)
+  return `<section class="elevation" aria-label="沿海泵站两层建筑侧面" ${interior.motion?'data-moving':''}>
+    ${structure(interior, revealing)}${labels}${hatches}
+    ${staircase(interior.current)?`<button type="button" class="stair-control" data-id="stairs" style="${position(x-82,y-88)}" ${interior.motion?'disabled':''}>${interior.current===stairs[0]?'↑ 上楼':'↓ 下楼'}</button>`:''}
+    </section>`
 }

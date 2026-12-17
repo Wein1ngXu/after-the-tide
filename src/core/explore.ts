@@ -30,30 +30,94 @@ export class Dive {
   }
 }
 
-export const rooms = ['入口大厅', '值班室', '设备间', '检修间', '控制室']
+export const rooms = [
+  '入口大厅',
+  '值班室',
+  '设备间',
+  '检修间',
+  '控制室',
+  '一楼楼梯间',
+  '二楼楼梯间',
+]
 export const doors = [
   [0, 1],
-  [0, 2],
+  [0, 5],
   [1, 3],
+  [6, 2],
   [2, 4],
-]
+] as const
+export const peekableDoors = new Set<number>([0, 1, 3])
+export const stairs = [5, 6] as const
+
+export function floorOf(room: number): 1 | 2 {
+  if (!Number.isInteger(room) || room < 0 || room >= rooms.length) {
+    throw new RangeError('Unknown pump station room')
+  }
+  return room === 2 || room === 4 || room === stairs[1] ? 2 : 1
+}
+
 export class Interior {
   current = 0
   visited = new Set([0])
   opened = new Set<number>()
+  peeking: number | undefined
+  motion: { from: number; to: number } | undefined
+
   get exit() {
     return this.current === 0
   }
+
   neighbor(index: number) {
     const link = doors[index]
-    return link?.includes(this.current) ? link.find((n) => n !== this.current) : undefined
+    if (link?.[0] === this.current) return link[1]
+    if (link?.[1] === this.current) return link[0]
+    return undefined
   }
+
+  canPeek(index: number) {
+    const to = this.neighbor(index)
+    return (
+      !this.motion &&
+      peekableDoors.has(index) &&
+      !this.opened.has(index) &&
+      to !== undefined &&
+      !this.visited.has(to)
+    )
+  }
+
+  peek(index: number) {
+    if (this.peeking !== undefined || !this.canPeek(index)) return false
+    this.peeking = index
+    return true
+  }
+
+  clearPeek() {
+    this.peeking = undefined
+  }
+
   cross(index: number) {
     const to = this.neighbor(index)
-    if (to === undefined) return false
+    if (this.motion || to === undefined) return false
+    this.clearPeek()
     this.opened.add(index)
     this.visited.add(to)
     this.current = to
+    return true
+  }
+
+  beginStairs() {
+    const [lower, upper] = stairs
+    if (this.motion || (this.current !== lower && this.current !== upper)) return false
+    this.clearPeek()
+    this.motion = { from: this.current, to: this.current === lower ? upper : lower }
+    return true
+  }
+
+  finishStairs() {
+    if (!this.motion) return false
+    this.current = this.motion.to
+    this.visited.add(this.current)
+    this.motion = undefined
     return true
   }
 }

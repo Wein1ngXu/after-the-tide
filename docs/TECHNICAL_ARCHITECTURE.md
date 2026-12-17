@@ -23,4 +23,6 @@
 
 库存由 Materials.spend 和 refund 接入。先校验，再扣料，最后写占地。未来可给规则层加事件用于任务和统计，不在渲染器里更新资源。迁移 Creator 时保留 core 和数值表，用 Creator 的 Mesh、相机、触控、UI 代替 Three.js 和 DOM，按场景规划 Asset Bundle。当前浏览器工程不能直接导入微信开发者工具。
 
-室内房间只从 Interior 的 current、visited、opened 与 neighbor 读取状态。SVG 剖面和 HTML 门按钮共享坐标；视图根据访问状态显示关闭、常亮和高亮三档照明，不改写领域状态。
+`Interior` 维护门图、探索记忆、当前窥探和楼梯移动；窥探不提交探索。楼梯移动期间拒绝其他门与重复楼梯操作，抵达平台才提交当前房间。 `sideview-layout.ts` 校验房间分层、共享墙、落脚点与几何，SVG 剖面和 HTML 热区使用同一坐标。未知房间不绘制完整内容，只由门缝图层引用同一套场景，通过目标房间裁剪和光束渐隐遮罩显示局部。窥探按下、松开、取消、失焦时原位更新光层，不重建按压中的按钮。室内切换保留可用焦点；键盘激活禁止长按 Enter 重复导航。支持减少动态效果设置。
+
+正式 `npm run verify` 始终执行完整触控回归；只拍图使用显式 `npm run capture:pump-baseline`，不读外部截图标记。
