@@ -102,7 +102,7 @@ for (const [width, height] of viewports) {
   async function cabinetLayout(targets) {
     // Poll the actual rendered frames while swimming continuously. Waiting for
     // a target and then sending a separate touch-end is too coarse at 6m/s.
-    const report = await holdSwim(['down'], () => page.evaluate((targets) => new Promise((resolve) => {
+    const measurePass = (direction) => holdSwim([direction], () => page.evaluate(({ targets, direction }) => new Promise((resolve) => {
       const intersect = (a, b) => a && b &&
         Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 &&
         Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5
@@ -149,14 +149,31 @@ for (const [width, height] of viewports) {
               samples[i] = frame
           }
         }
-        if (depth >= targets.at(-1) + 0.18 || performance.now() - started > 8000) {
+        const endReached = direction === 'up' ? depth < targets[0] - 0.18 : depth >= targets.at(-1) + 0.18
+        if (endReached || performance.now() - started > 8000) {
           resolve({ samples, violations })
           return
         }
         requestAnimationFrame(check)
       }
       requestAnimationFrame(check)
-    }), targets))
+    }), { targets, direction }))
+
+    const report = await measurePass('down')
+    const eligible = (frame, i) => frame && Math.abs(frame.depth - targets[i]) <= 0.4
+    // Heavy WebGL frames can jump past a rounded depth. When that happens,
+    // sample additional actual passes instead of relaxing any layout assertion.
+    for (const dir of ['up', 'down', 'up']) {
+      if (report.samples.every(eligible)) break
+      const alternate = await measurePass(dir)
+      report.violations.push(...alternate.violations)
+      alternate.samples.forEach((frame, i) => {
+        if (frame && (!report.samples[i] ||
+          Math.abs(frame.depth - targets[i]) < Math.abs(report.samples[i].depth - targets[i]))) {
+          report.samples[i] = frame
+        }
+      })
+    }
     assert.deepEqual(report.violations, [], 'cabinet control overlaps during approach')
     for (const [i, target] of targets.entries()) {
       const measured = report.samples[i]
@@ -373,8 +390,9 @@ for (const [width, height] of viewports) {
     assert(await control('inspect-cache').isVisible())
     await snapshot('04a-industrial-cabinet-first-sight')
     const depths = await cabinetLayout([32.8, 34.1, 35])
+    // The last geometry pass can finish above or below the interaction zone.
+    await atDepth(33.7, (await depth()) > 33.7 ? 'up' : 'down')
     if (!touch) await rejectStaleTake()
-    await atDepth(33.8, 'up')
     await confirmNoMovementDuringInspect()
     const afterInspect = await depth()
     await atDepth(afterInspect + 0.85)

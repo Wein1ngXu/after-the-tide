@@ -160,7 +160,16 @@ for (const [width, height, touch] of viewports) {
   }
 
   async function startDive(safeDepth, capacity) {
+    // This regression compares Lv.1 and Lv.2 at the same city seabed.
+    // Tests and screenshot capture spend active time on the drifting base,
+    // so explicitly wait for a city departure with time to click.
+    await page.waitForFunction(() => {
+      const drift = document.querySelector('.drift-status[data-region="city"]')
+      const seconds = Number(drift?.querySelector('.drift-course')?.textContent.match(/(\d+) 秒后/)?.[1])
+      return seconds > 2
+    }, null, { timeout: 55000 })
     await action('dive')
+    assert.equal(await page.locator('body').getAttribute('data-region'), 'city')
     await ledger('carried', {})
     await checkHud(safeDepth, capacity, 'safe', 1)
     const [fill, max] = await oxygen()
