@@ -311,6 +311,8 @@ window.onkeyup = (e) => {
 window.onresize = () => {
   resize()
   openScene(scene)
+  // Do not leave an old rendered frame under the newly fitted picking camera.
+  if (scene === 'base') drawBase(performance.now() / 1000, drift.position)
 }
 function loop(t: number) {
   requestAnimationFrame(loop)

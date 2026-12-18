@@ -44,6 +44,7 @@ export function refresh(base: Base, mode: Mode, floor: Floor) {
   ocean.position.y = mode === 'floor' && floor === 'lower' ? -6 : -2.22
   engine.shadowMap.needsUpdate = true
 }
+let fittedViewport = { width: 0, height: 0 }
 export function fit(mode: Mode, floor: Floor, workArea?: Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'>) {
   const side = mode === 'section',
     top = mode === 'floor' && floor === 'upper'
@@ -75,6 +76,7 @@ export function fit(mode: Mode, floor: Floor, workArea?: Pick<DOMRect, 'left' | 
   camera.updateMatrixWorld()
   if (mode === 'floor' && workArea) fitFloor(floor, workArea)
   camera.updateProjectionMatrix()
+  fittedViewport = { width: innerWidth, height: innerHeight }
 }
 
 // Fit the grid plane into the clear HUD region, not the canvas bounds.
@@ -110,6 +112,7 @@ export function floorProjection(floor: Floor) {
   }
   const { w, h, y } = floors[floor]
   return {
+    viewport: { ...fittedViewport },
     corners: floorCorners(floor).map(project),
     cells: Array.from({ length: w * h }, (_, i) => {
       const cellX = i % w, cellZ = Math.floor(i / w)

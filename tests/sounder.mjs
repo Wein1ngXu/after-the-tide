@@ -465,22 +465,23 @@ async function exercise(width, height, route) {
     await act('deck')
     await act('plant')
     const pointBefore = await projectedCell(9, 4)
-    await page.setViewportSize({ width: width + 32, height: height + 16 })
-    await page.waitForFunction(before => {
-      const p = window.__tideBuildProbe().cells.find(v => v.cellX === 9 && v.cellZ === 4)
-      return p && Math.hypot(p.x - before.x, p.y - before.y) > 1
-    }, pointBefore)
+    const resizeTo = async (viewport, before) => {
+      await page.setViewportSize(viewport)
+      await page.waitForFunction(({ viewport, before }) => {
+        const probe = window.__tideBuildProbe()
+        const point = probe.cells.find(v => v.cellX === 9 && v.cellZ === 4)
+        return probe.viewport.width === viewport.width && probe.viewport.height === viewport.height &&
+          point && Math.hypot(point.x - before.x, point.y - before.y) > 1
+      }, { viewport, before })
+    }
+    await resizeTo({ width: width + 32, height: height + 16 }, pointBefore)
     await verifyDeck('resized floor', true)
     await pickCell(9, 4)
     await selection(9, 4, 'plant')
     await act('cancel')
     await act('plant')
     const pointResized = await projectedCell(9, 4)
-    await page.setViewportSize({ width, height })
-    await page.waitForFunction(before => {
-      const p = window.__tideBuildProbe().cells.find(v => v.cellX === 9 && v.cellZ === 4)
-      return p && Math.hypot(p.x - before.x, p.y - before.y) > 1
-    }, pointResized)
+    await resizeTo({ width, height }, pointResized)
     await pickCell(9, 4)
     await selection(9, 4, 'plant')
     await act('cancel')
