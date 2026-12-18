@@ -73,15 +73,15 @@ for (const [width, height, touch] of viewports) {
   }
 
   async function canSwim(keys, callback) {
-    // Touch viewports use the game's actual movement pad for the vertical risk path.
-    if (touch && keys.length === 1) {
-      const dir = keys[0] === 's' ? 'down' : 'up'
-      const box = await page.locator(`[data-dir="${dir}"]`).boundingBox()
-      assert(box, `${dir} touch control must be visible`)
+    if (touch) {
+      const dirs = { w: 'up', s: 'down', a: 'left', d: 'right' }
+      const points = await Promise.all(keys.map(async (key, id) => {
+        const box = await page.locator(`[data-dir="${dirs[key]}"]`).boundingBox()
+        assert(box, `${dirs[key]} touch control must be visible`)
+        return { id, x: box.x + box.width / 2, y: box.y + box.height / 2 }
+      }))
       const cdp = await page.context().newCDPSession(page)
-      await cdp.send('Input.dispatchTouchEvent', {
-        type: 'touchStart', touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }],
-      })
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: points })
       try {
         return await callback()
       } finally {
@@ -123,6 +123,8 @@ for (const [width, height, touch] of viewports) {
       const progress = document.querySelector('.hud progress')
       return {
         risk: document.body.dataset.risk, status: info('#risk-status'), mark: info('.safety-tick'),
+        guide: info('#guide'), pad: info('.pad'),
+        ticks: [...document.querySelectorAll('.scale > span')].map((_, i) => info(`.scale > span:nth-child(${i+1})`)),
         safeDepth: info('#safe-depth')?.text, multiplier: info('#risk-multiplier')?.text,
         percent: info('#oxygen')?.text, value: progress?.value, max: progress?.max,
       }
@@ -142,6 +144,19 @@ for (const [width, height, touch] of viewports) {
     assert.equal(numeric(mark.text), safeDepth)
     assert.equal(mark.offScale, safeDepth > 26,
       'a marker beyond the physical dive area must be labeled out of range')
+    assert(mark.x >= 0 && mark.y >= 0 && mark.right <= width + precision &&
+      mark.bottom <= height + precision, 'equipment depth marker must fit on screen')
+    assert(hud.guide?.visible && hud.guide.x >= -precision && hud.guide.y >= -precision &&
+      hud.guide.right <= width + precision && hud.guide.bottom <= height + precision,
+    'the dive guide must be visible and fit on screen')
+    assert.deepEqual(hud.ticks.map((tick) => [tick.visible, numeric(tick.text)]),
+      [[true, 0], [true, 8], [true, 19], [true, 26]], 'all city depth ticks remain visible')
+    for (const item of [hud.guide, hud.pad, ...hud.ticks].filter((rect) => rect?.visible)) {
+      const ox = Math.min(mark.right, item.right) - Math.max(mark.x, item.x)
+      const oy = Math.min(mark.bottom, item.bottom) - Math.max(mark.y, item.y)
+      assert(ox <= precision || oy <= precision,
+        `depth marker overlaps ${item.text || 'touch controls'} by ${ox.toFixed(1)} × ${oy.toFixed(1)} px`)
+    }
   }
 
   async function startDive(safeDepth, capacity) {
@@ -185,7 +200,7 @@ for (const [width, height, touch] of viewports) {
   }
 
   async function collect(id, quantity, capture) {
-    await action(`loot-${id}`)
+    await action(touch ? 'inspect-salvage' : `loot-${id}`)
     await dialog.waitFor()
     assert.match(await dialog.innerText(), new RegExp(`×\\s*${quantity}\\b`), `pickup units: ${id}`)
     if (capture) await shot(`${label}-${capture}`)
@@ -218,7 +233,7 @@ for (const [width, height, touch] of viewports) {
     await checkHud(15, 100, 'pressure', 4)
     await depthAtLeast(25.8)
     await checkHud(15, 100, 'danger', 8)
-    const originalDrain = touch ? undefined : await measureDrain()
+    const originalDrain = await measureDrain()
 
     await canSwim(['w'], () => page.waitForFunction(() =>
       Number(document.querySelector('#meters')?.textContent) < 14.5,
@@ -270,56 +285,65 @@ for (const [width, height, touch] of viewports) {
       await ledger('stock', { 'metal-parts': 1 })
       await readEquipment(1, false)
       await closeDialog()
-
-      await startDive(15, 100)
-      await reachStation()
-      assert.match(await page.locator('.inside .stock').innerText(), /3\s*\/\s*7/,
-        'rescue must not reset previously discovered rooms')
-      await room('door0', 1)
-      await room('door2', 3)
-      await collect('metal-parts', 1, '04-recovered-unit')
-      await room('door2', 1)
-      await room('door0', 0)
-      await room('door1', 5)
-      await room('stairs', 6)
-      await room('door3', 2)
-      await collect('electronics', 1)
-      await room('door3', 6)
-      await room('stairs', 5)
-      await room('door1', 0)
-      await action('exit')
-      const carried = { 'metal-parts': 1, electronics: 1 }
-      await ledger('carried', carried)
-      await action('base')
-      await clearReceipt('safe', carried, {}, '05-safe-return')
-      await ledger('stock', { 'metal-parts': 2, electronics: 1 })
-      await readEquipment(1, true, '06-materials-ready')
-      const upgrade = dialog.locator('[data-id=upgrade-equipment]')
-      await upgrade.evaluate((button) => { button.click(); button.click() })
-      await dialog.locator('.equipment-card[data-level="2"]').waitFor({ timeout: 4000 })
-      await closeDialog()
-      await ledger('stock', {})
-      await readEquipment(2, false, '07-after-upgrade')
-      await closeDialog()
-
-      await startDive(30, 120)
-      await depthAtLeast(25.8)
-      await checkHud(30, 120, 'safe', 1)
-      const upgradedDrain = await measureDrain()
-      const originalRate = originalDrain.loss / originalDrain.elapsed
-      const upgradedRate = upgradedDrain.loss / upgradedDrain.elapsed
-      assert(upgradedRate > 0 && originalRate > 3 * upgradedRate,
-        `same depth should drain materially slower: ${originalRate} → ${upgradedRate}`)
-      console.log(`Near 26 m: measured ${originalRate.toFixed(2)} → ${upgradedRate.toFixed(2)} oxygen units/sec`)
-      await shot(`${label}-08-same-depth-upgraded`)
-      await action('base')
-      await clearReceipt('safe', {}, {})
-      await ledger('stock', {})
-      await readEquipment(2, false)
-      await closeDialog()
     }
+
+    await startDive(15, 100)
+    await reachStation()
+    if (!touch) assert.match(await page.locator('.inside .stock').innerText(), /3\s*\/\s*7/,
+      'rescue must not reset previously discovered rooms')
+    await room('door0', 1)
+    await room('door2', 3)
+    await collect('metal-parts', touch ? 2 : 1, touch ? '04-metal-parts' : '04-recovered-unit')
+    await room('door2', 1)
+    await room('door0', 0)
+    await room('door1', 5)
+    await room('stairs', 6)
+    await room('door3', 2)
+    await collect('electronics', 1)
+    await room('door3', 6)
+    await room('stairs', 5)
+    await room('door1', 0)
+    await action('exit')
+    const carried = { 'metal-parts': touch ? 2 : 1, electronics: 1 }
+    await ledger('carried', carried)
+    await action('base')
+    await clearReceipt('safe', carried, {}, '05-safe-return')
+    await ledger('stock', { 'metal-parts': 2, electronics: 1 })
+    await readEquipment(1, true, '06-materials-ready')
+    const upgrade = dialog.locator('[data-id=upgrade-equipment]')
+    if (touch) {
+      const hit = await upgrade.boundingBox()
+      assert(hit && hit.width >= 44 && hit.height >= 44 && hit.x >= 0 && hit.y >= 0 &&
+        hit.x + hit.width <= width + precision && hit.y + hit.height <= height + precision,
+      'upgrade must be a reachable 44×44 tap target')
+      await activate(upgrade)
+    } else {
+      await upgrade.evaluate((button) => { button.click(); button.click() })
+    }
+    await dialog.locator('.equipment-card[data-level="2"]').waitFor({ timeout: 4000 })
+    await closeDialog()
+    await ledger('stock', {})
+    await readEquipment(2, false, '07-after-upgrade')
+    await closeDialog()
+
+    await startDive(30, 120)
+    await shot(`${label}-08-upgraded-guide`)
+    await depthAtLeast(25.8)
+    await checkHud(30, 120, 'safe', 1)
+    const upgradedDrain = await measureDrain()
+    const originalRate = originalDrain.loss / originalDrain.elapsed
+    const upgradedRate = upgradedDrain.loss / upgradedDrain.elapsed
+    assert(upgradedRate > 0 && originalRate > 3 * upgradedRate,
+      `same depth should drain materially slower: ${originalRate} → ${upgradedRate}`)
+    console.log(`Near 26 m: measured ${originalRate.toFixed(2)} → ${upgradedRate.toFixed(2)} oxygen units/sec`)
+    await shot(`${label}-09-same-depth-upgraded`)
+    await action('base')
+    await clearReceipt('safe', {}, {})
+    await ledger('stock', {})
+    await readEquipment(2, false)
+    await closeDialog()
     assert.deepEqual(errors, [], 'browser exceptions, console errors, or failed resources')
-    console.log(`${label} passed: gated equipment, depth risk, ascent/recovery and true return${touch ? '' : ', partial rescue and material recovery, Lv.2 and slower drain'}`)
+    console.log(`${label} passed: gated equipment, ascent/recovery, salvage, safe deposit, paid Lv.2 and deep dive${touch ? ' through touch controls' : ', partial rescue and material recovery'}`)
   } catch (cause) {
     throw new Error(`${label}: ${cause.message}`, { cause })
   } finally {

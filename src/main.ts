@@ -14,7 +14,10 @@ type Scene = 'base' | 'city' | 'inside'
 let scene: Scene = 'base',
   city: ReturnType<typeof createCity> | undefined
 let dive = new Dive()
-let last = 0
+let last: number | undefined
+let frozen = false
+let pageInactive = false
+const paused = () => document.hidden || frozen || pageInactive
 const rooms = new Interior()
 const pressed = new Set<string>(),
   touches = new Map<number, string>()
@@ -72,7 +75,7 @@ function clearInput(redraw = true) {
   touches.clear()
 }
 function openScene(next: Scene) {
-  if (scene !== next) last = performance.now()
+  if (scene !== next) last = undefined
   scene = next
   if (scene !== 'city') delete document.body.dataset.risk
   // Input is already cleared; don't touch the outgoing DOM just before replacing it.
@@ -97,12 +100,12 @@ function explain(title: string, body: string) {
   dialog.showModal()
 }
 function act(id: string, keyboard = false) {
-  if (dialog.open) return
+  if (paused() || dialog.open) return
   if (scene === 'base') {
     if (id === 'help')
       return explain(
         '操作说明',
-        '选择楼层和建筑，点击格子预览。绿色可建，红色表示冲突。按 R 旋转，确认后扣除钢材。用拆除工具点选建筑底部并确认。Esc 取消。<br><br>下潜后用 WASD、方向键或屏幕按钮游向泵站。靠近后按 E 进入。浮至海面恢复氧气。室内通过相邻房门移动；按住 Q 或窥探按钮查看门后，松开复原。楼梯可上下两层，返回一楼大厅即可离开。点场景物品或底部「查看物品」确认拾取，主动返航全部入库；耗氧救援可能遗失物资，下次下潜可重新打捞。在基地可升级潜水装备。',
+        '选择楼层和建筑，点击格子预览。绿色可建，红色表示冲突。按 R 旋转，确认后扣除钢材。用拆除工具点选建筑底部并确认。Esc 取消。<br><br>下潜后用 WASD、方向键或屏幕按钮游向泵站。靠近后按 E 进入。浮至海面恢复氧气。室内通过相邻房门移动；按住 Q 或窥探按钮查看门后，松开复原。楼梯可上下两层，返回一楼大厅即可离开。点场景物品或底部「查看物品」确认拾取，主动返航全部入库；耗氧救援可能遗失物资，下次下潜可重新打捞。在基地可升级潜水装备。页面切到后台会暂停潜水，回来后需重新按下移动键。',
       )
     if (id === 'equipment') return showEquipment(dialog, showBase)
     if (id === 'dive') {
@@ -151,6 +154,7 @@ canvas.onpointermove = (e) => {
   if (scene === 'base' && e.pointerType === 'mouse') pick(e.clientX, e.clientY, true)
 }
 root.onpointerdown = (e) => {
+  if (paused()) return
   const button = (e.target as Element).closest('button')
   if (button?.dataset.peek !== undefined && e.button === 0 && startPeek(Number(button.dataset.peek), {pointer:e.pointerId})) {
     button.setPointerCapture(e.pointerId)
@@ -174,7 +178,30 @@ root.onlostpointercapture = (e) => {
 root.addEventListener('focusout', () => {
   if (peekInput && 'key' in peekInput) endPeek(true)
 })
-document.addEventListener('visibilitychange', () => { if (document.hidden) clearInput() })
+// Lifecycle changes are not elapsed play time. Rebase both going away and
+// coming back, even if Chromium delivered no animation frames in between.
+function resetAfterLifecycleChange() {
+  last = undefined
+  clearInput()
+}
+document.addEventListener('visibilitychange', resetAfterLifecycleChange)
+document.addEventListener('freeze', () => {
+  frozen = true
+  resetAfterLifecycleChange()
+})
+document.addEventListener('resume', () => {
+  frozen = false
+  resetAfterLifecycleChange()
+})
+window.addEventListener('pagehide', () => {
+  pageInactive = true
+  resetAfterLifecycleChange()
+})
+window.addEventListener('pageshow', () => {
+  pageInactive = false
+  frozen = false
+  resetAfterLifecycleChange()
+})
 window.onblur = () => clearInput()
 const dirs: Record<string, string> = {
   KeyW: 'up',
@@ -195,13 +222,14 @@ function peekShortcut(button?: HTMLButtonElement) {
   return root.querySelector<HTMLButtonElement>('button[data-peek]:enabled')?.dataset.peek
 }
 window.onkeydown = (e) => {
+  if (paused()) return
   if (dialog.open) {
     if (e.repeat && ['Space', 'Enter', 'NumpadEnter'].includes(e.code)) e.preventDefault()
     return
   }
   if (e.ctrlKey || e.metaKey || e.altKey) return
   if (scene === 'city' && dirs[e.code]) {
-    pressed.add(e.code)
+    if (!e.repeat) pressed.add(e.code)
     e.preventDefault()
   }
   const focused = e.target instanceof HTMLButtonElement && root.contains(e.target)
@@ -246,6 +274,8 @@ window.onresize = () => {
 }
 function loop(t: number) {
   requestAnimationFrame(loop)
+  if (paused()) return
+  last ??= t
   if (t - last < 1000 / 45) return
   const dt = (t - last) / 1000
   last = t

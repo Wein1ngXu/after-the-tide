@@ -11,8 +11,8 @@ export function diveHUD(d: Dive) {
     <div class="risk-row"><span id="risk-status" role="status"></span> <b id="risk-multiplier"></b></div>
   </div>
   <div class="scale">${[0, 8, 19, maxDepth].map((n) => `<span style="top:${ordinate(n)}%">— ${n} m</span>`).join('')}
-  <div class="safety-tick" ${d.safeDepth > maxDepth
-    ? 'data-off-scale' : `style="top:${ordinate(d.safeDepth)}%"`}>安全 ${d.safeDepth} m${d.safeDepth > maxDepth ? ' ↓ · 超出本区' : ' ─'}</div></div>`
+  <div class="safety-tick" style="top:${ordinate(Math.min(d.safeDepth, maxDepth))}%"
+    ${d.safeDepth > maxDepth ? 'data-off-scale' : ''}>安全 ${d.safeDepth} m${d.safeDepth > maxDepth ? ' ↓ · 超出本区' : ' ─'}</div></div>`
 }
 
 function label(root: HTMLElement, selector: string, value: string) {

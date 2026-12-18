@@ -467,7 +467,8 @@ dialog h3 span { color: #ffd592; }
   border-radius: 4px;
   white-space: nowrap;
 }
-.safety-tick[data-off-scale] { bottom: max(6px, calc(var(--gap) * .75)); }
+/* Park out-of-range gear above the last real graduation, away from the guide. */
+.safety-tick[data-off-scale] { transform: translateY(calc(-100% - 5px)); }
 .city[data-risk='caution'] { --risk-color: #ffe18d; --risk-edge: #e4bc381f; }
 .city[data-risk='pressure'] { --risk-color: #ffbb7a; --risk-edge: #e9783030; }
 .city[data-risk='danger'] { --risk-color: #ff9189; --risk-edge: #e543424a; }
