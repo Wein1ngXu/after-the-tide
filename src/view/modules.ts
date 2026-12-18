@@ -71,6 +71,32 @@ export function moduleShape(p: Parts, k: Kind, variant: number) {
       c(0, 2, 0, 1.38, 0.12, gray)
       c(0, 2.13, 0, 0.63, 0.16, ink)
       break
+    case 'sounder': {
+      const graphite = 0x2d4558, teal = 0x78efce, glass = 0x10383f
+      // A bolted low-footprint frame, instrument rack and separate transducer.
+      b(0, 0.09, 0, 1.78, 0.18, 1.66, ink)
+      for (const x of [-0.73, 0.73]) for (const z of [-0.68, 0.68]) {
+        c(x, 0.21, z, 0.13, 0.09, gold)
+        b(x, 0.64, z, 0.085, 0.95, 0.085, gray)
+      }
+      b(-0.18, 0.82, -0.12, 1.04, 1.03, 0.96, graphite)
+      b(-0.18, 1.35, -0.12, 1.14, 0.11, 1.06, gray)
+      b(-0.18, 1.04, 0.38, 0.74, 0.39, 0.08, ink)
+      b(-0.18, 1.04, 0.43, 0.64, 0.30, 0.03, glass)
+      const sweep: [number, number][] = [[-0.45, .98], [-0.34, 1.01], [-0.23, .98],
+        [-0.10, 1.14], [0.04, 1.00], [0.11, 1.04]]
+      for (let i = 1; i < sweep.length; i++)
+        r([sweep[i - 1][0], sweep[i - 1][1], .454], [sweep[i][0], sweep[i][1], .454], .028, teal)
+      for (const x of [-0.39, -0.23, -.07]) b(x, .69, .41, .085, .04, .035, x > -.1 ? gold : teal)
+      for (const y of [.49, .55, .61]) b(-.18, y, .4, .58, .027, .044, ink)
+      c(.53, .52, -.22, .25, .75, gray)
+      c(.53, .94, -.22, .4, .13, gold)
+      c(.53, .22, -.22, .49, .19, ink)
+      c(.53, .13, -.22, .40, .14, teal)
+      r([-.1, 1.44, -.33], [.34, 1.56, -.25], .055, ink)
+      r([.34, 1.56, -.25], [.53, 1.02, -.22], .055, ink)
+      break
+    }
     case 'float':
       b(0, 0.02, 0, 5.94, 1.34, 1.96, 0x29516a)
       b(0, 0.49, 0, 5.96, 0.22, 2, 0xe76636)

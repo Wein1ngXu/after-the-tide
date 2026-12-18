@@ -189,6 +189,15 @@ export class Salvage {
     return true
   }
 
+  /** Return committed construction materials to the base, not to a salvage point. */
+  refund(amounts: SalvageAmounts): void {
+    for (const [id, count] of Object.entries(amounts) as [SalvageId, number][]) {
+      if (Object.hasOwn(names, id) && Number.isInteger(count) && count > 0) {
+        this.storage.set(id, this.stock(id) + count)
+      }
+    }
+  }
+
   settle(kind: ReturnKind = 'safe'): ReturnReceipt | undefined {
     if (!this.diving) return undefined
     const kept: Partial<Record<SalvageId, number>> = {}

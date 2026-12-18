@@ -426,3 +426,23 @@ dialog h3 {
   .base-header { grid-template-columns: minmax(0, 1fr) max-content; }
   .base-header nav { grid-row: 2; grid-column: 1 / -1; justify-self: start; }
 }
+
+/* The instrument's two resources are visible even on the smallest shelf. */
+.shelf .sounder-cost { display: flex; gap: 3px; white-space: nowrap; }
+.sounder-cost > span { display: inline-flex; align-items: center; gap: 2px; color: #9fe9d5; }
+.shelf button[data-id='sounder'] { min-width: 56px; }
+.hint[data-sounder-action='yes'] button { min-height: 44px; min-width: 44px; }
+.hint[data-sounder-action='yes'] { max-width: calc(100vw - 24px); white-space: normal; }
+@media (max-width: 740px) {
+  .shelf button[data-id='sounder'] > svg { height: 24px; }
+  .shelf .sounder-cost { font-size: 10px; gap: 2px; }
+  .shelf .sounder-cost svg { width: 11px; height: 11px; }
+  .shelf button[data-id='remove'] { min-width: 44px; }
+}
+
+/* Leave the narrow viewport's top-right instrument and bottom controls separate. */
+@media (max-height: 330px) and (orientation: landscape) {
+  .shelf button { height: 53px; }
+  .shelf button > svg { height: 24px; }
+  footer:has(.shelf) { gap: 2px; }
+}

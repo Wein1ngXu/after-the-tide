@@ -573,3 +573,13 @@ dialog h3 span { color: #ffd592; }
 @media (max-width: 470px) {
   .marker[data-site-kind='cache'] button { top: 104px; left: auto; right: var(--gap); }
 }
+
+.drift-safe { color: #a9e5dd; font-variant-numeric: tabular-nums; }
+.drift-safe:not([hidden]) { display: block; margin-top: 4px; }
+.drift-safe[data-over-depth] { color: #ffc391; }
+
+@media (max-height: 330px) and (orientation: landscape) {
+  .drift-status { line-height: 1.12; gap: 1px; padding-block: 4px; }
+  .drift-reading { white-space: nowrap; }
+  .drift-safe:not([hidden]) { display: inline; margin-inline-start: 7px; margin-top: 0; }
+}
