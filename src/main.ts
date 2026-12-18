@@ -148,7 +148,7 @@ function act(id: string, keyboard = false, point?: string) {
       expedition.discover(dive.region, site)
       const item = salvage.atSite(site.id)[0]
       if (!item) {
-        explain('沉没配电柜', '已搜空。成功入库的资源不会刷新。')
+        explain(site.title ?? '沉没配电柜', '已搜空。成功入库的资源不会刷新。')
         paintDialogOxygen(dialog, dive)
         return
       }

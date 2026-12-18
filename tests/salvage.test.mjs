@@ -184,7 +184,8 @@ test('upgrade payments use only deposited resources; failure is atomic and spent
   assert.equal(salvage.stock('electronics'), 0)
   assert(salvage.beginDive())
   assert.equal(salvage.available('metal-parts'), 0)
-  assert.equal(salvage.available('electronics'), 0)
+  assert.equal(salvage.inspect('electronics', interior), undefined, 'spent pump material does not respawn')
+  assert.equal(salvage.available('electronics'), 1, 'the independent shallow cabinet is still available')
 })
 
 test('one lost unit reappears after rescue without affecting the discovered room', () => {

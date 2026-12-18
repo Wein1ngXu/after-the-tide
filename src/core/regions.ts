@@ -3,6 +3,7 @@ export type SiteId = string
 export type Site = Readonly<{
   id: SiteId
   kind: 'interior' | 'cache'
+  title?: string
   x: number
   depth: number
   radius: number
@@ -17,13 +18,30 @@ export type Region = Readonly<{
 }>
 
 export const cityGate = Object.freeze({ id: 'coastal-pump-station', kind: 'interior', x: 4, depth: 14, radius: 2.5 } as const)
-export const maintenanceCache = Object.freeze({ id: 'submerged-switchgear', kind: 'cache', x: -8, depth: 35, radius: 2.3 } as const)
+export const shallowCache = Object.freeze({
+  id: 'shallow-junction-box', kind: 'cache', title: '浅水配电箱', x: -13, depth: 10, radius: 2.3,
+} as const)
+export const maintenanceCache = Object.freeze({
+  id: 'submerged-switchgear', kind: 'cache', title: '沉没配电柜', x: -8, depth: 35, radius: 2.3,
+} as const)
+export const cacheRevealRange = 7
+
+export function siteDistance(site: Site, x: number, depth: number) {
+  return Math.hypot(x - site.x, depth - site.depth)
+}
+
+// Keep the existing pump marker until a small nearby find can actually be seen.
+// Both the model's projection and the button use this same selected marker.
+export function diveMarkerSite(region: Region, nearest: Site | undefined, x: number, depth: number) {
+  if (nearest?.kind !== 'cache' || siteDistance(nearest, x, depth) <= cacheRevealRange) return nearest
+  return region.sites.find((site) => site.kind === 'interior') ?? nearest
+}
 const citySeabed = 26
 const industrySeabed = 46
 export const regions: Readonly<Record<RegionId, Region>> = Object.freeze({
   city: Object.freeze({
     id: 'city', title: '沉没城区', leg: 'A', seabedDepth: citySeabed,
-    bounds: Object.freeze({ left: -17, right: 17, deepest: citySeabed }), sites: Object.freeze([cityGate]),
+    bounds: Object.freeze({ left: -17, right: 17, deepest: citySeabed }), sites: Object.freeze([cityGate, shallowCache]),
   }),
   industry: Object.freeze({
     id: 'industry', title: '深水工业区', leg: 'B', seabedDepth: industrySeabed,

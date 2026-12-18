@@ -14,7 +14,7 @@ export function underwater(d: Dive) {
  ${salvageLedger('carried')}
  <button class="stock" data-id="base">${icon('back')}返回基地</button></header>
  ${diveHUD(d)}
- <div class="marker" data-site-kind="${d.site?.kind ?? ''}"><button data-id="${d.site?.kind === 'interior' ? 'enter' : 'inspect-cache'}"></button><i></i></div>
+ <div class="marker"><button type="button" disabled></button><i></i></div>
  <div class="pad">${['up', 'left', 'down', 'right'].map((dir, i) => `<button data-dir="${dir}" aria-label="${['上浮', '向左', '下潜', '向右'][i]}">${icon('arrow')}</button>`).join('')}</div>
  <footer><div class="hint" id="guide"></div></footer>`
   updateDive(d)

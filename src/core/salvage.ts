@@ -1,5 +1,5 @@
 import type { Interior } from './explore.ts'
-import { cityGate, maintenanceCache, type RegionId, type SiteId } from './regions.ts'
+import { cityGate, maintenanceCache, shallowCache, type RegionId, type SiteId } from './regions.ts'
 
 export const salvageItems = [
   {
@@ -48,6 +48,10 @@ export const salvageSources: readonly SalvageSource[] = [
   ...salvageItems.map(({ name: _, ...item }) => ({
     ...item, region: 'city' as const, site: cityGate.id, point: cityPoints[item.id],
   })),
+  {
+    region: 'city', site: shallowCache.id, point: 'sealed-controller',
+    id: 'electronics', quantity: 1, description: '浅水配电箱内的密封控制器，防水封盖仍然完整',
+  },
   {
     region: 'industry', site: maintenanceCache.id, point: 'cabinet-control-board',
     id: 'electronics', quantity: 1, description: '深水配电柜内的备用控制板，装在密封盒里',

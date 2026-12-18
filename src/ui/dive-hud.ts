@@ -1,5 +1,6 @@
 import type { Dive } from '../core/explore.ts'
 import { inSurfaceBand } from '../core/dive-risk.ts'
+import { cacheRevealRange, diveMarkerSite, siteDistance } from '../core/regions.ts'
 import { depthPercent, viewShift } from '../view/dive-projection.ts'
 
 const lowOxygen = (d: Dive) => d.oxygen / d.oxygenCapacity < 0.25
@@ -66,26 +67,32 @@ export function paintDiveHUD(root: HTMLElement, d: Dive) {
   if (offScale) mark.style.top = position + '%'
   label(root, '.safety-tick', `安全 ${d.safeDepth} m${offScale ? ' ↓ · 超出本区' : position > 89 ? ' ↓' : position < 22 ? ' ↑' : ' ─'}`)
 
-  const site = d.site
+  const site = diveMarkerSite(d.region, d.site, d.x, d.depth)
+  const distance = site ? siteDistance(site, d.x, d.depth) : Infinity
+  const near = !!site && distance <= site.radius
+  const siteTitle = site?.title ?? '沉没配电柜'
   const button = root.querySelector<HTMLButtonElement>('.marker button')!
   const marker = button.parentElement!
+  const sitePosition = site ? depthPercent(site.depth, shift) : 0
   marker.hidden = !site || (site.kind === 'cache' &&
-    (d.distance > 7 || depthPercent(site.depth, shift) < 10 || depthPercent(site.depth, shift) > 94))
-  button.disabled = !d.near
+    (distance > cacheRevealRange || sitePosition < 10 || sitePosition > 94))
+  button.disabled = !near
   const kind = site?.kind ?? ''
   if (marker.dataset.siteKind !== kind) marker.dataset.siteKind = kind
+  const siteId = site?.id ?? ''
+  if (button.dataset.site !== siteId) button.dataset.site = siteId
   const action = kind === 'cache' ? 'inspect-cache' : 'enter'
   if (button.dataset.id !== action) button.dataset.id = action
   if (site?.kind === 'interior') {
-    label(root, '[data-id=enter]', d.near ? '进入泵站  ·  E' : `泵站入口  ·  ${d.distance.toFixed(1)} m`)
+    label(root, '.marker button', near ? '进入泵站  ·  E' : `泵站入口  ·  ${distance.toFixed(1)} m`)
   } else if (site) {
-    label(root, '[data-id=inspect-cache]', d.near ? '调查配电柜  ·  E' : `沉没配电柜  ·  ${d.distance.toFixed(1)} m`)
+    label(root, '.marker button', near ? `调查${siteTitle}  ·  E` : `${siteTitle}  ·  ${distance.toFixed(1)} m`)
   }
   label(root, '#guide',
     surface ? '海面补氧中'
       : low ? oxygenWarning
       : d.depth >= d.maxDepth ? '已达潜深极限，向上浮潜'
-      : d.near ? site?.kind === 'interior' ? '点击入口或按 E 进入' : '点击配电柜或按 E 调查'
+      : near ? site?.kind === 'interior' ? '点击入口或按 E 进入' : `点击${siteTitle}或按 E 调查`
       : site?.kind === 'interior' ? `方向键 / WASD　·　游向橙色入口（深度 ${site.depth} m）`
       : '方向键 / WASD　·　靠近后才可调查遗迹')
 }

@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { Parts } from './geometry.ts'
 import type { Dive } from '../core/explore.ts'
-import type { Region } from '../core/regions.ts'
+import { diveMarkerSite, type Region } from '../core/regions.ts'
 import { addIndustry } from './industry.ts'
 import { depthPercent, skyMeters, viewMeters, viewShift } from './dive-projection.ts'
 import { renderCity } from './world.ts'
@@ -77,13 +77,44 @@ function blocks(region: Region) {
   }
   return p.geometry()
 }
+function addShallowCaches(scene: T.Scene, region: Region) {
+  for (const site of region.sites) {
+    if (site.kind !== 'cache') continue
+    // Local (0, 0) is the configured swim target; support and cable descend to the real bed.
+    const parts = new Parts()
+    const { box, beam, cyl } = parts
+    const bed = site.depth - region.seabedDepth
+    const steel = 0x597f7e, dark = 0x234d57, rust = 0x98755d, warning = 0xe3af59
+    box(0, bed + 0.21, -1.15, 2.7, 0.42, 1.94, dark)
+    beam([0, bed + 0.42, -1.15], [0, -0.84, -1.15], 0.35, steel)
+    beam([-1.4, bed + 0.22, -1.12], [0, bed + 2.4, -1.15], 0.14, rust)
+    beam([1.4, bed + 0.22, -1.12], [0, bed + 2.4, -1.15], 0.14, rust)
+    beam([-2.1, -1.23, -1.1], [1.7, -1.23, -1.1], 0.27, steel)
+    box(0, 0, -0.92, 2.02, 1.83, 1.17, steel)
+    box(0, 0.99, -0.91, 2.2, 0.22, 1.24, rust)
+    box(0, -0.03, -0.29, 1.74, 1.58, 0.1, dark)
+    box(-0.22, 0.37, -0.229, 0.8, 0.36, 0.045, 0x0b333d)
+    box(-0.24, 0.39, -0.198, 0.54, 0.08, 0.024, 0x89e2c2)
+    for (const x of [-0.66, -0.38, -0.1]) box(x, -0.56, -0.223, 0.17, 0.18, 0.035, warning)
+    cyl(0.62, -0.15, -0.235, 0.21, 0.09, warning, Math.PI / 2)
+    beam([0.7, -0.94, -0.78], [1.45, -2.01, -1.17], 0.1, dark)
+    beam([1.45, -2.01, -1.17], [0.42, -3.12, -1.14], 0.1, dark)
+    beam([0.42, -3.12, -1.14], [0.38, bed + 0.22, -1.13], 0.09, dark)
+    const cabinet = new T.Mesh(parts.geometry(), new T.MeshLambertMaterial({ vertexColors: true }))
+    cabinet.name = `shallow-facility:${site.id}`
+    cabinet.position.set(site.x, -site.depth, 3.25)
+    scene.add(cabinet)
+  }
+}
 export function createCity(region: Region) {
   const scene = new T.Scene(),
     camera = new T.OrthographicCamera(-30, 30, skyMeters, skyMeters - viewMeters, 0.1, 120)
   camera.position.set(0, 0, 40)
   scene.fog = new T.Fog(0x138096, 37, 78)
-  if (region.id === 'city') scene.add(new T.Mesh(blocks(region), new T.MeshLambertMaterial({ vertexColors: true })))
-  else addIndustry(scene, region)
+  if (region.id === 'city') {
+    scene.add(new T.Mesh(blocks(region), new T.MeshLambertMaterial({ vertexColors: true })))
+    addShallowCaches(scene, region)
+  } else addIndustry(scene, region)
   const fog = scene.fog
   const shallowColor = new T.Color(0x148696), deepColor = new T.Color(0x09213c)
   const light = new T.DirectionalLight(0xcafffa, 2.1)
@@ -125,9 +156,10 @@ export function createCity(region: Region) {
     camera.position.y = -shift
     document.body.style.setProperty('--diverX', 50 + (d.x / half) * 50 + '%')
     document.body.style.setProperty('--diverY', depthPercent(d.depth, shift) + '%')
-    if (d.site) {
-      document.body.style.setProperty('--gateX', 50 + (d.site.x / half) * 50 + '%')
-      document.body.style.setProperty('--gateY', depthPercent(d.site.depth, shift) + '%')
+    const site = diveMarkerSite(d.region, d.site, d.x, d.depth)
+    if (site) {
+      document.body.style.setProperty('--gateX', 50 + (site.x / half) * 50 + '%')
+      document.body.style.setProperty('--gateY', depthPercent(site.depth, shift) + '%')
     }
     document.body.style.setProperty('--water-cut', Math.max(0, depthPercent(0, shift)) + '%')
     if (region.id === 'industry') {

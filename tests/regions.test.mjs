@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Scene, Vector3 } from 'three'
 import { addIndustry } from '../src/view/industry.ts'
-import { Drift, cityGate, legSeconds, maintenanceCache, regions, seaLevel, sounding } from '../src/core/regions.ts'
-import { Dive } from '../src/core/explore.ts'
+import { Drift, cityGate, diveMarkerSite, legSeconds, maintenanceCache, regions, seaLevel, shallowCache, sounding } from '../src/core/regions.ts'
+import { Dive, Interior } from '../src/core/explore.ts'
 import { Expedition } from '../src/core/expedition.ts'
 import { Equipment } from '../src/core/equipment.ts'
 import { Salvage } from '../src/core/salvage.ts'
@@ -93,7 +93,8 @@ test('A→B→A conserves salvage, returns lost units only to their own site, an
   assert.equal(salvage.stock('electronics'), 1)
   assert(salvage.beginDive('city'))
   assert.equal(salvage.available('metal-parts'), 2)
-  assert.equal(salvage.available('electronics'), 1)
+  assert.equal(salvage.available('electronics'), 2)
+  assert.equal(salvage.inspect('electronics', city)?.quantity, 1)
   assert(salvage.collect('electronics', city))
   city.cross(3); city.beginStairs(); city.finishStairs(); city.cross(1); city.cross(0); city.cross(2)
   assert(salvage.collect('metal-parts', city))
@@ -103,12 +104,13 @@ test('A→B→A conserves salvage, returns lost units only to their own site, an
   assert.equal(salvage.stock('metal-parts'), 0)
   for (const region of ['industry', 'city', 'industry']) {
     assert(salvage.beginDive(region))
-    assert.equal(salvage.available('electronics'), 0)
+    assert.equal(salvage.available('electronics'), region === 'city' ? 1 : 0)
     assert.equal(salvage.available('metal-parts'), 0)
     assert.equal(gear.level, 2)
-    assert.deepEqual(salvage.settle().kept, {})
+    assert.equal(salvage.collect('electronics', shallowCache.id, 'sealed-controller'), region === 'city')
+    assert.deepEqual(salvage.settle().kept, region === 'city' ? { electronics: 1 } : {})
   }
-  assert.equal(salvage.stock('electronics'), 1)
+  assert.equal(salvage.stock('electronics'), 2)
 })
 
 test('the industrial cabinet mesh and interactive site share coordinates and the configured seabed', () => {
@@ -144,4 +146,59 @@ test('multiple facilities select the closest reachable anchor before an out-of-r
   Object.assign(dive, { x: -2 })
   assert.equal(dive.site, first)
   assert(!dive.near)
+})
+
+test('the shallow cache is an independent, nearby A-region target within Lv.1 limits', () => {
+  const dive = new Dive()
+  assert.equal(diveMarkerSite(dive.region, dive.site, dive.x, dive.depth), cityGate,
+    'the original pump stays the default marker before the shallow cache is nearby')
+  assert.equal(dive.near, false)
+  assert.equal(shallowCache.depth, 10)
+  assert(shallowCache.depth + shallowCache.radius <= dive.safeDepth)
+  assert(shallowCache.depth - shallowCache.radius > 0)
+  const onSurface = new Dive()
+  Object.assign(onSurface, { x: shallowCache.x, depth: 0 })
+  assert.equal(onSurface.near, false, 'cannot inspect the cabinet from the surface')
+  dive.step(5 / (6 / Math.sqrt(2)), -1, 1)
+  assert.equal(dive.site, shallowCache)
+  assert.equal(diveMarkerSite(dive.region, dive.site, dive.x, dive.depth), shallowCache)
+  assert(dive.near, 'ordinary diagonal movement can reach the shallow cabinet')
+  assert.equal(dive.risk.multiplier, 1)
+  const expedition = new Expedition()
+  assert(!expedition.hasDiscovered(regions.city, shallowCache))
+  assert.equal(expedition.interior(regions.city, shallowCache), undefined)
+  expedition.discover(regions.city, shallowCache)
+  assert(expedition.hasDiscovered(regions.city, shallowCache))
+  assert(!expedition.hasDiscovered(regions.city, cityGate), 'discovering the cabinet is not discovering the pump')
+})
+
+test('a lost shallow controller returns to A at its own pickup point, without duplicating the pump or B', () => {
+  const salvage = new Salvage(() => 0.01)
+  const station = new Interior()
+  assert(station.cross(1) && station.beginStairs() && station.finishStairs() && station.cross(3))
+  assert(salvage.beginDive('city'))
+  const source = salvage.inspect('electronics', shallowCache.id, 'sealed-controller')
+  assert.deepEqual([source.region, source.site, source.point, source.id, source.quantity],
+    ['city', shallowCache.id, 'sealed-controller', 'electronics', 1])
+  assert.equal(salvage.inspect('electronics', station)?.point, 'pump-spares')
+  assert(salvage.collect('electronics', shallowCache.id, source.point))
+  assert.equal(salvage.collect('electronics', shallowCache.id, source.point), false)
+  assert.equal(salvage.inspect('electronics', station)?.quantity, 1)
+  assert.deepEqual(salvage.settle('oxygen').lost, { electronics: 1 })
+  assert.equal(salvage.stock('electronics'), 0)
+  assert.equal(salvage.availableAt(source), 0, 'do not restore in the same trip')
+  assert(salvage.beginDive('industry'))
+  assert.equal(salvage.inspect('electronics', maintenanceCache.id)?.quantity, 1)
+  assert.equal(salvage.availableAt(source), 0, 'wrong region must not draw a shallow controller')
+  assert.equal(salvage.inspect('electronics', shallowCache.id, source.point), undefined)
+  salvage.settle()
+  assert(salvage.beginDive('city'))
+  assert.equal(salvage.availableAt(source), 1)
+  assert(salvage.collect('electronics', shallowCache.id, source.point))
+  assert(salvage.collect('electronics', station, 'pump-spares'))
+  assert.deepEqual(salvage.settle().kept, { electronics: 2 })
+  assert.equal(salvage.stock('electronics'), 2)
+  assert(salvage.beginDive('city'))
+  assert.equal(salvage.availableAt(source), 0)
+  assert.equal(salvage.inspect('electronics', station), undefined)
 })
