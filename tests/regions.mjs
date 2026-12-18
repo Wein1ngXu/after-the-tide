@@ -1,7 +1,22 @@
 import assert from 'node:assert/strict'
+import { surfaceDepth } from '../src/core/dive-risk.ts'
 import { preview } from './preview.mjs'
 import { mkdir } from 'node:fs/promises'
 
+// Deterministic timing evidence, separate from the browser/game checks below.
+const simulationInterval = 1000 / 45
+for (const hz of [60, 90, 120, 144, 240]) {
+  const displayInterval = 1000 / hz
+  const frames = Array.from({ length: 12 }, (_, i) => (i + 1) * displayInterval)
+  const firstSimulation = frames.findIndex(time => time + 1e-9 >= simulationInterval)
+  assert(firstSimulation >= 0, `${hz} Hz schedule must contain a simulation update`)
+  const tick = frames[firstSimulation]
+  assert(tick >= simulationInterval - 1e-9 && tick < simulationInterval + displayInterval)
+  if (hz >= 120) assert(firstSimulation >= 2, 'two display frames must not be treated as a simulation update')
+  console.log(`Frame sequence model ${hz} Hz: next 45Hz-gated simulation update after ${firstSimulation + 1} display frames (${tick.toFixed(2)} ms)`)
+}
+
+const failures = []
 const viewports = [[1280, 800], [844, 390], [667, 375], [568, 320], [640, 280]]
 for (const [width, height] of viewports) {
   const tag = `regions-${width}x${height}`
@@ -132,64 +147,102 @@ for (const [width, height] of viewports) {
         ])
         const overlaps = Object.entries(blocks).filter(([, other]) => intersect(area, other)).map(([name]) => name)
         const center = area && document.elementFromPoint((area.left + area.right) / 2, (area.top + area.bottom) / 2)
-        return { depth, area, siteMark, overlaps, diver: !!diver,
+        return { depth, area, siteMark, overlaps, blocks, diver: !!diver,
           hit: !!center && button.contains(center), enabled: button && !button.disabled }
       }
       const samples = targets.map(() => null)
-      let violations = []
-      const started = performance.now()
+      const violations = []
+      let timeout
+      const observer = new MutationObserver(check)
+      function finish() {
+        clearTimeout(timeout)
+        observer.disconnect()
+        resolve({ samples, violations })
+      }
       function check() {
         const depth = Number(document.querySelector('#meters')?.textContent)
         if (depth >= targets[0] - 0.2 && depth <= targets.at(-1) + 0.42 &&
           document.querySelector('[data-id=inspect-cache]:enabled')) {
           const frame = measure(depth)
-          if (frame.overlaps.length) violations.push({ depth, overlaps: frame.overlaps })
+          if (frame.overlaps.length) violations.push({
+            depth, cabinet: frame.area,
+            overlaps: Object.fromEntries(frame.overlaps.map((name) => [name, frame.blocks[name]])),
+          })
           for (const [i, target] of targets.entries()) {
             if (!samples[i] || Math.abs(depth - target) < Math.abs(samples[i].depth - target))
               samples[i] = frame
           }
         }
         const endReached = direction === 'up' ? depth < targets[0] - 0.18 : depth >= targets.at(-1) + 0.18
-        if (endReached || performance.now() - started > 8000) {
-          resolve({ samples, violations })
-          return
-        }
-        requestAnimationFrame(check)
+        if (endReached) finish()
       }
-      requestAnimationFrame(check)
+      timeout = setTimeout(finish, 8000)
+      observer.observe(document.querySelector('#meters'), { childList: true, subtree: true, characterData: true })
+      check()
     }), { targets, direction }))
 
-    const report = await measurePass('down')
-    const eligible = (frame, i) => frame && Math.abs(frame.depth - targets[i]) <= 0.4
-    // Heavy WebGL frames can jump past a rounded depth. When that happens,
-    // sample additional actual passes instead of relaxing any layout assertion.
-    for (const dir of ['up', 'down', 'up']) {
-      if (report.samples.every(eligible)) break
-      const alternate = await measurePass(dir)
-      report.violations.push(...alternate.violations)
-      alternate.samples.forEach((frame, i) => {
-        if (frame && (!report.samples[i] ||
-          Math.abs(frame.depth - targets[i]) < Math.abs(report.samples[i].depth - targets[i]))) {
-          report.samples[i] = frame
+    // Geometry only: severe software-render stalls can move >1 m in one
+    // real frame and skip an entire required depth window. Leave real RAF
+    // callbacks/rendering and real input active, but supply bounded frame
+    // timestamps during this scan. Physics, oxygen and position are not set
+    // directly. Reset the game's clock through its lifecycle boundary and
+    // restore the genuine timestamp source before testing oxygen/recovery.
+    await page.evaluate(() => {
+      const nativeRaf = window.requestAnimationFrame
+      let active = true
+      let prior = performance.now()
+      let simulated = prior
+      window.requestAnimationFrame = (callback) => nativeRaf.call(window, (frameTime) => {
+        if (!active) return callback(frameTime)
+        if (frameTime > prior) {
+          simulated += Math.min(frameTime - prior, 32)
+          prior = frameTime
         }
+        callback(simulated)
       })
+      window.__restoreCabinetScanClock = () => {
+        active = false
+        window.requestAnimationFrame = nativeRaf
+        delete window.__restoreCabinetScanClock
+        document.dispatchEvent(new Event('freeze'))
+        document.dispatchEvent(new Event('resume'))
+      }
+    })
+    try {
+      const report = await measurePass('down')
+      const eligible = (frame, i) => frame && Math.abs(frame.depth - targets[i]) <= 0.4
+      // Heavy WebGL frames can jump past a rounded depth. When that happens,
+      // sample additional actual passes instead of relaxing any layout assertion.
+      for (const dir of ['up', 'down', 'up', 'down', 'up', 'down']) {
+        if (report.samples.every(eligible)) break
+        const alternate = await measurePass(dir)
+        report.violations.push(...alternate.violations)
+        alternate.samples.forEach((frame, i) => {
+          if (frame && (!report.samples[i] ||
+            Math.abs(frame.depth - targets[i]) < Math.abs(report.samples[i].depth - targets[i]))) {
+            report.samples[i] = frame
+          }
+        })
+      }
+      assert.deepEqual(report.violations, [], 'cabinet control overlaps during approach')
+      for (const [i, target] of targets.entries()) {
+        const measured = report.samples[i]
+        assert(measured && Math.abs(measured.depth - target) <= 0.4,
+          `no rendered cabinet frame near ${target} m: ${JSON.stringify(measured)}`)
+        assert(measured.enabled && measured.hit && measured.area?.width >= 44 &&
+          measured.area.height >= 44, `cache target must be independently usable at ${measured.depth} m`)
+        assert(measured.area.left >= -0.5 && measured.area.top >= -0.5 &&
+          measured.area.right <= width + 0.5 && measured.area.bottom <= height + 0.5)
+        assert(measured.siteMark?.width > 0 && measured.siteMark.height > 0 &&
+          measured.siteMark.left >= -0.5 && measured.siteMark.right <= width + 0.5 &&
+          measured.siteMark.top >= -0.5 && measured.siteMark.bottom <= height + 0.5, 'cabinet world marker is clipped')
+        assert(measured.diver, 'camera failed to publish the diver projection')
+      }
+      if (!touch || height === 280) await snapshot('04c-cabinet-approach-active')
+      return report.samples.map(({ depth }) => depth)
+    } finally {
+      await page.evaluate(() => window.__restoreCabinetScanClock?.())
     }
-    assert.deepEqual(report.violations, [], 'cabinet control overlaps during approach')
-    for (const [i, target] of targets.entries()) {
-      const measured = report.samples[i]
-      assert(measured && Math.abs(measured.depth - target) <= 0.4,
-        `no rendered cabinet frame near ${target} m: ${JSON.stringify(measured)}`)
-      assert(measured.enabled && measured.hit && measured.area?.width >= 44 &&
-        measured.area.height >= 44, `cache target must be independently usable at ${measured.depth} m`)
-      assert(measured.area.left >= -0.5 && measured.area.top >= -0.5 &&
-        measured.area.right <= width + 0.5 && measured.area.bottom <= height + 0.5)
-      assert(measured.siteMark?.width > 0 && measured.siteMark.height > 0 &&
-        measured.siteMark.left >= -0.5 && measured.siteMark.right <= width + 0.5 &&
-        measured.siteMark.top >= -0.5 && measured.siteMark.bottom <= height + 0.5, 'cabinet world marker is clipped')
-      assert(measured.diver, 'camera failed to publish the diver projection')
-    }
-    if (!touch || height === 280) await snapshot('04c-cabinet-approach-active')
-    return report.samples.map(({ depth }) => depth)
   }
 
   async function confirmNoMovementDuringInspect() {
@@ -252,7 +305,9 @@ for (const [width, height] of viewports) {
     // camera is unshifted. The one-decimal depth label can show 0.2 above
     // the actual refill boundary. MutationObserver samples the committed HUD
     // in the very same frame, rather than waiting until the guide is correct.
-    const surface = await holdSwim(['up'], () => page.evaluate(() => new Promise((resolve) => {
+    // Projection inversion can introduce a few ULPs at the same boundary.
+    const boundary = surfaceDepth + 1e-7
+    const surface = await holdSwim(['up'], () => page.evaluate((boundary) => new Promise((resolve) => {
       const meters = document.querySelector('#meters')
       const tank = document.querySelector('.hud progress')
       const guide = document.querySelector('#guide')
@@ -265,36 +320,57 @@ for (const [width, height] of viewports) {
         warningText: warning.textContent,
       })
       let prior = sample()
-      const timer = setTimeout(() => {
+      let first
+      let deadline
+      const finish = (result) => {
+        clearTimeout(deadline)
         observer.disconnect()
-        resolve(null)
-      }, 12_000)
+        resolve(result)
+      }
       const observer = new MutationObserver(() => {
         const current = sample()
-        if (current.depth <= 0.2 + 1e-7) {
-          const first = { ...current, tank: tank.max, prior }
-          observer.disconnect()
-          requestAnimationFrame(() => {
-            requestAnimationFrame(() => {
-              clearTimeout(timer)
-              resolve({ first, second: sample() })
-            })
-          })
+        if (first) {
+          // The game updates at up to 45 Hz, independent of the browser's
+          // display refresh. A different oxygen value marks an actual
+          // simulation update; counting animation frames cannot do that.
+          if (current.oxygen !== first.oxygen) {
+            // Hold this real committed frame only for the screenshot.
+            // Browser capture latency must not move it out of low oxygen.
+            if (current.oxygen < tank.max * 0.25) document.dispatchEvent(new Event('freeze'))
+            finish({ first, second: current })
+          }
+          return
+        }
+        if (current.depth <= boundary) {
+          first = { ...current, tank: tank.max, prior }
+          clearTimeout(deadline)
+          deadline = setTimeout(() => finish({ first, second: null }), 2000)
           return
         }
         prior = current
       })
+      deadline = setTimeout(() => finish(null), 12_000)
       observer.observe(meters, { childList: true, subtree: true, characterData: true })
       observer.observe(tank, { attributes: true, attributeFilter: ['value'] })
-    })))
+    }), boundary))
     assert(surface, 'did not reach the surface on the real low-oxygen ascent')
     const { first, second } = surface
-    assert(first.prior.depth > 0.2 && first.depth <= 0.2 + 1e-7, 'measure the first surface frame')
+    assert(first.prior.depth > boundary && first.depth <= boundary, 'measure the first surface frame')
     assert(first.oxygen > 0 && first.oxygen < first.tank * 0.25, 'first surface frame must still be low oxygen')
     assert.match(first.prior.guide, /低氧警告/)
     assert.match(first.guide, /海面补氧中/)
     if (first.warning) assert.doesNotMatch(first.warningText, /上浮/, 'surface HUD cannot instruct the player to ascend again')
+    assert(second, 'surface reached but no distinct oxygen update was committed')
+    assert(second.depth <= boundary, 'the refill sample must remain in the surface band')
     assert(second.oxygen > first.oxygen, 'real replenishment must begin on the surface')
+    try {
+      assert(second.oxygen < first.tank * 0.25, 'low-oxygen surface evidence must be below 25%')
+      const capture = await diveState()
+      assert.equal(capture.oxygen, second.oxygen, 'screenshot must preserve the checked low-oxygen surface frame')
+      await snapshot('05c0-surface-low-oxygen')
+    } finally {
+      await page.evaluate(() => document.dispatchEvent(new Event('resume')))
+    }
     // Redive immediately before the tank leaves the low-oxygen range. Read
     // the condition before releasing the input, not after another round trip.
     const redive = await swim(['down'], () => {
@@ -380,13 +456,21 @@ for (const [width, height] of viewports) {
   async function lowOxygenModal(capture) {
     // At 46m the ×8 band makes this practical using the real simulation.
     await atDepth(46)
-    const deep = await page.evaluate(() => ({
-      depth: Number(document.querySelector('#meters')?.textContent),
-      multiplier: document.querySelector('#risk-multiplier')?.textContent,
-      region: document.body.dataset.region,
-    }))
-    assert.deepEqual(deep, { depth: 46, multiplier: '×8', region: 'industry' })
-    if (capture) await snapshot('05-industry-high-pressure')
+    const deep = await page.evaluate((capture) => {
+      const state = {
+        depth: Number(document.querySelector('#meters')?.textContent),
+        multiplier: document.querySelector('#risk-multiplier')?.textContent,
+        region: document.body.dataset.region,
+      }
+      if (capture) document.dispatchEvent(new Event('freeze'))
+      return state
+    }, capture)
+    try {
+      assert.deepEqual(deep, { depth: 46, multiplier: '×8', region: 'industry' })
+      if (capture) await snapshot('05-industry-high-pressure')
+    } finally {
+      if (capture) await page.evaluate(() => document.dispatchEvent(new Event('resume')))
+    }
     await page.waitForFunction(() => document.querySelector('.hud progress')?.value <= 61,
       null, { polling: 'raf', timeout: 12000 })
     await reachCabinet()
@@ -478,8 +562,9 @@ for (const [width, height] of viewports) {
     assert(await control('inspect-cache').isVisible())
     await snapshot('04a-industrial-cabinet-first-sight')
     const depths = await cabinetLayout([32.8, 34.1, 35])
-    // The last geometry pass can finish above or below the interaction zone.
-    await atDepth(33.7, (await depth()) > 33.7 ? 'up' : 'down')
+    // A real key/touch release can overshoot the scan range on software WebGL;
+    // re-establish actionable range at rest before using the control.
+    await reachCabinet()
     if (!touch) await rejectStaleTake()
     await confirmNoMovementDuringInspect()
     const afterInspect = await depth()
@@ -600,10 +685,15 @@ for (const [width, height] of viewports) {
     assert.deepEqual(errors, [], 'offline browser errors')
     console.log(`${tag} passed: cabinet layout at ${depths.join('/')} m; movement lock, low oxygen, refill, one modal rescue, drift A→B→A, undisclosed seabed, Lv.2 at ${deep.depth} m ×8${touch ? '' : ', B-loss/A-isolation/B-recovery'}`)
   } catch (cause) {
-    throw new Error(`${tag}: ${cause.message}`, { cause })
+    const state = await diveState().catch(() => undefined)
+    const detail = new Error(`${tag}: ${cause.message}${state ? ` | last HUD snapshot ${JSON.stringify(state)}` : ''}`, { cause })
+    failures.push(detail)
+    console.error(detail)
   } finally {
     clearInterval(frameTimer)
     await recording
     await browser.close()
   }
 }
+
+if (failures.length) throw new AggregateError(failures, `Region regressions failed in ${failures.length} attempted viewport(s)`)
