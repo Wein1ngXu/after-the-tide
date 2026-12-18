@@ -118,13 +118,13 @@ function explain(title: string, body: string) {
   dialog.innerHTML = `<h3 id="dialog-title">${title}</h3><p>${body}</p>${scene === 'city' ? '<p class="dialog-oxygen" role="status" hidden></p>' : ''}<form method="dialog"><button class="primary">知道了</button></form>`
   dialog.showModal()
 }
-function act(id: string, keyboard = false) {
+function act(id: string, keyboard = false, point?: string) {
   if (paused() || dialog.open) return
   if (scene === 'base') {
     if (id === 'help')
       return explain(
         '操作说明',
-        '选择楼层和建筑，点击格子预览。绿色可建，红色表示冲突。按 R 旋转，确认后扣除钢材。用拆除工具点选建筑底部并确认。Esc 取消。<br><br>下潜后用 WASD、方向键或屏幕按钮游向泵站。靠近后按 E 进入。浮至海面恢复氧气。室内通过相邻房门移动；按住 Q 或窥探按钮查看门后，松开复原。楼梯可上下两层，返回一楼大厅即可离开。点场景物品或底部「查看物品」确认拾取，主动返航全部入库；耗氧救援可能遗失物资，下次下潜可重新打捞。在基地可升级潜水装备。页面切到后台会暂停潜水，回来后需重新按下移动键。基地顺着环流依次经过 A、B 两段；潜水时锁定海域，返航后继续漂流。',
+        '选择楼层和建筑，点击格子预览。绿色可建，红色表示冲突。按 R 旋转，确认后扣除钢材。用拆除工具点选建筑底部并确认。Esc 取消。<br><br>下潜后用 WASD、方向键或屏幕按钮游向泵站。靠近后按 E 进入。浮至海面恢复氧气。室内通过相邻房门移动；按住 Q 或窥探按钮查看门后，松开复原。楼梯可上下两层，返回一楼大厅即可离开。点场景物品或底部「查看物品」确认拾取，主动返航全部入库；耗氧救援可能遗失物资，重访救援提示所标航段的原拾取点可找回。在基地可升级潜水装备。页面切到后台会暂停潜水，回来后需重新按下移动键。基地顺着环流依次经过 A、B 两段；潜水时锁定海域，返航后继续漂流。',
       )
     if (id === 'equipment') return showEquipment(dialog, showBase)
     if (id === 'dive') {
@@ -146,14 +146,15 @@ function act(id: string, keyboard = false) {
       const trip = dive
       const site = dive.site
       expedition.discover(dive.region, site)
-      if (!salvage.inspect('electronics', site.id)) {
+      const item = salvage.atSite(site.id)[0]
+      if (!item) {
         explain('沉没配电柜', '已搜空。成功入库的资源不会刷新。')
         paintDialogOxygen(dialog, dive)
         return
       }
-      offerSalvage(dialog, site.id, 'electronics', () => {
+      offerSalvage(dialog, site.id, item.id, () => {
         underwater(dive)
-      }, () => !paused() && scene === 'city' && dive === trip && dive.near && dive.oxygen > 0)
+      }, () => !paused() && scene === 'city' && dive === trip && dive.near && dive.site?.id === site.id && dive.oxygen > 0, item.point)
       paintDialogOxygen(dialog, dive)
       return
     }
@@ -163,13 +164,13 @@ function act(id: string, keyboard = false) {
       openScene('city')
       if (keyboard) root.querySelector<HTMLButtonElement>('[data-id=enter]:enabled')?.focus()
     }
-    const lootId = id === 'inspect-salvage' ? eligibleSalvage(rooms)?.id
-      : id.startsWith('loot-') ? id.slice(5) : undefined
+    const shortcut = id === 'inspect-salvage' ? eligibleSalvage(rooms) : undefined
+    const lootId = shortcut?.id ?? (id.startsWith('loot-') ? id.slice(5) : undefined)
     if (lootId) {
       offerSalvage(dialog, rooms, lootId, () => {
         inside(rooms)
         root.querySelector<HTMLButtonElement>('.hatch:enabled')?.focus({ preventScroll: true })
-      })
+      }, undefined, shortcut?.point ?? point)
       return
     }
     if (id === 'stairs') return moveStairs(keyboard)
@@ -183,8 +184,8 @@ function act(id: string, keyboard = false) {
   }
 }
 root.onclick = (e) => {
-  const id = (e.target as Element).closest('button')?.dataset.id
-  if (id) act(id, e.detail === 0)
+  const button = (e.target as Element).closest('button')
+  if (button?.dataset.id) act(button.dataset.id, e.detail === 0, button.dataset.point)
 }
 canvas.onclick = (e) => {
   if (scene === 'base') pick(e.clientX, e.clientY)
@@ -291,7 +292,7 @@ window.onkeydown = (e) => {
       const id = button.dataset.id
       if (id && (scene === 'inside' || id === 'enter' || id === 'inspect-cache')) {
         e.preventDefault()
-        if (!e.repeat) act(id, true)
+        if (!e.repeat) act(id, true, button.dataset.point)
         return
       }
     }

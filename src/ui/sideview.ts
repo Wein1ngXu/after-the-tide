@@ -98,7 +98,7 @@ const particles = Array.from({ length: 58 }, (_, i) =>
 const kelp = `<g fill="none" stroke-linecap="round"><path d="M0 0q-12-26 0-45t-2-42m2 87q11-22 5-37t12-34M0 0q-28-21-25-39" stroke="#2b6b61" stroke-width="6"/><path d="M0 0q6-16 1-27m-1 27q-12-30-9-46" stroke="#579786" stroke-width="3"/></g>`
 const silt = Array.from({length: 48}, (_,i) => `<path d="M${i*17} ${420+(i*13)%45}l6 -3 8 1 2 4z" fill="${i%2?'#2f555f':'#1c3946'}"/>`).join('')
 
-function roomArt(r: ReturnType<typeof byId>) {
+function roomArt(r: ReturnType<typeof byId>, interior: Interior) {
   const {id,x,y,w,h} = r
   const wx = w*.35
   const ww = Math.min(w*.52,112)
@@ -116,7 +116,7 @@ function roomArt(r: ReturnType<typeof byId>) {
     <path class="room-lamp-fixture" d="M0 7h38l-3 8H3z" fill="#ffdea1"/>
     </g>`}
     <g transform="translate(${(w-180)/2} ${h-291})" class="room-furnishings">${furnishings[rooms[id]]}</g>
-    </g>${paintSalvage(id)}`
+    </g>${paintSalvage(interior, id)}`
 }
 
 function optics(interior: Interior) {
@@ -151,7 +151,7 @@ function structure(interior: Interior, revealing?: number) {
     return `<g class="room-cutaway${revealing === r.id?' discovering':''}" data-room="${r.id}" data-light="${active ? 'active' : visited ? 'standby' : 'off'}">
     <rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" fill="url(#unseen)"/>
     <path d="M${r.x+6} ${r.y+9}h${r.w-12}m0 0v${r.h-17}" stroke="#2d4a58" opacity=".55" fill="none" stroke-width="2"/>
-    ${visited ? `<g class="room-reveal">${roomArt(r)}${active?'':`<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" fill="#10212c" opacity=".49"/>`}</g>` : ''}
+    ${visited ? `<g class="room-reveal">${roomArt(r, interior)}${active?'':`<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" fill="#10212c" opacity=".49"/>`}</g>` : ''}
     </g>`
   }).join('')
   const bulkheads = sideviewDoors.map(({x,y},id) => {
@@ -174,7 +174,7 @@ function structure(interior: Interior, revealing?: number) {
       <linearGradient id="window-water" x2="0" y2="1"><stop stop-color="#83cbbe"/><stop offset="1" stop-color="#376c84"/></linearGradient>
       <linearGradient id="lamp-light" x2="0" y2="1"><stop stop-color="#ffe1a4" stop-opacity=".82"/><stop offset="1" stop-color="#ffd69a" stop-opacity="0"/></linearGradient>
       <filter id="optical-edge"><feGaussianBlur stdDeviation="3.5"/></filter>
-      ${sideviewRooms.map(r=>`<g id="room-content-${r.id}">${roomArt(r)}</g>`).join('')}
+      ${sideviewRooms.map(r=>`<g id="room-content-${r.id}">${roomArt(r, interior)}</g>`).join('')}
       <clipPath id="stair-established"><path d="M550 75h180v148H550z M550 223h180v162H550z"/></clipPath>
       <clipPath id="stair-bottom"><rect x="550" y="232" width="180" height="153"/></clipPath>
       ${rays.map(r=>r.defs).join('')}

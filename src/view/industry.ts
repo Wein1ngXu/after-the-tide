@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { Parts } from './geometry.ts'
+import type { Region } from '../core/regions.ts'
 
 type Point = [number, number, number]
 
@@ -125,16 +126,16 @@ function pipeline(p: Parts, from: number, to: number, z: number, y: number) {
   }
 }
 
-function powerCabinet(p: Parts, bedDepth: number) {
+function powerCabinet(p: Parts, heightAboveBed: number) {
   const { box, beam, cyl } = p
-  // Match the area's exterior salvage landmark: center x=-8 and depth 35 m.
-  // Cabinet and deck are open steelwork, not an enterable second building.
-  const x = -8, y = bedDepth - 35, z = 2.15, deck = y - 1.76
+  // The facility anchor is the same one used for Interaction. Heights here
+  // are relative to the shared seabed, not a second hard-coded world position.
+  const x = 0, y = 0, z = 2.15, deck = -1.76, bed = -heightAboveBed
   for (const sign of [-1, 1]) {
     const leg = x + sign * 2.07
-    box(leg, 0.36, z - 0.2, 1.58, 0.72, 2.23, shadow)
-    box(leg, deck / 2, z - 0.2, 0.61, deck, 1.05, steel)
-    beam([leg, 0.68, z], [x - sign * 2.07, deck - 0.35, z], 0.28, rust)
+    box(leg, bed + 0.36, z - 0.2, 1.58, 0.72, 2.23, shadow)
+    box(leg, (bed + deck) / 2, z - 0.2, 0.61, deck - bed, 1.05, steel)
+    beam([leg, bed + 0.68, z], [x - sign * 2.07, deck - 0.35, z], 0.28, rust)
   }
   box(x, deck - 0.18, z, 6.48, 0.36, 2.97, steel)
   for (let i = -3; i <= 3; i++) {
@@ -156,7 +157,8 @@ function powerCabinet(p: Parts, bedDepth: number) {
   cyl(...spool, 0.48, 1.29, rust)
 }
 
-export function addIndustry(scene: T.Scene, bedDepth: number): void {
+export function addIndustry(scene: T.Scene, region: Region): void {
+  const bedDepth = region.seabedDepth
   const site = new T.Group()
   site.name = 'deep-industrial-zone'
   site.position.y = -bedDepth
@@ -179,7 +181,16 @@ export function addIndustry(scene: T.Scene, bedDepth: number): void {
   pipeline(p, -73, -17, -1.5, 6.3)
   pipeline(p, 7.5, 71, -0.5, 5.4)
   pipeline(p, -69, 67, -10, 7.3)
-  powerCabinet(p, bedDepth)
+  for (const facility of region.sites) {
+    if (facility.kind !== 'cache') continue
+    const cabinet = new Parts()
+    const heightAboveBed = bedDepth - facility.depth
+    powerCabinet(cabinet, heightAboveBed)
+    const mesh = new T.Mesh(cabinet.geometry(), new T.MeshLambertMaterial({ vertexColors: true }))
+    mesh.name = `industrial-facility:${facility.id}`
+    mesh.position.set(facility.x, heightAboveBed, 0)
+    site.add(mesh)
+  }
 
   // A wrecked jib beyond the tank farm points into the intervening water.
   const { box, beam } = p

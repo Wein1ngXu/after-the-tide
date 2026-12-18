@@ -83,7 +83,7 @@ export function createCity(region: Region) {
   camera.position.set(0, 0, 40)
   scene.fog = new T.Fog(0x138096, 37, 78)
   if (region.id === 'city') scene.add(new T.Mesh(blocks(region), new T.MeshLambertMaterial({ vertexColors: true })))
-  else addIndustry(scene, region.seabedDepth)
+  else addIndustry(scene, region)
   const fog = scene.fog
   const shallowColor = new T.Color(0x148696), deepColor = new T.Color(0x09213c)
   const light = new T.DirectionalLight(0xcafffa, 2.1)
@@ -118,7 +118,6 @@ export function createCity(region: Region) {
     camera.left = -half
     camera.right = half
     camera.updateProjectionMatrix()
-    if (d.site) document.body.style.setProperty('--gateX', 50 + (d.site.x / half) * 50 + '%')
     align(d)
   }
   function align(d: Dive) {
@@ -126,7 +125,10 @@ export function createCity(region: Region) {
     camera.position.y = -shift
     document.body.style.setProperty('--diverX', 50 + (d.x / half) * 50 + '%')
     document.body.style.setProperty('--diverY', depthPercent(d.depth, shift) + '%')
-    if (d.site) document.body.style.setProperty('--gateY', depthPercent(d.site.depth, shift) + '%')
+    if (d.site) {
+      document.body.style.setProperty('--gateX', 50 + (d.site.x / half) * 50 + '%')
+      document.body.style.setProperty('--gateY', depthPercent(d.site.depth, shift) + '%')
+    }
     document.body.style.setProperty('--water-cut', Math.max(0, depthPercent(0, shift)) + '%')
     if (region.id === 'industry') {
       const deep = Math.min(1, shift / 22)

@@ -1,6 +1,7 @@
 export type RegionId = 'city' | 'industry'
+export type SiteId = string
 export type Site = Readonly<{
-  id: string
+  id: SiteId
   kind: 'interior' | 'cache'
   x: number
   depth: number
@@ -17,14 +18,16 @@ export type Region = Readonly<{
 
 export const cityGate = Object.freeze({ id: 'coastal-pump-station', kind: 'interior', x: 4, depth: 14, radius: 2.5 } as const)
 export const maintenanceCache = Object.freeze({ id: 'submerged-switchgear', kind: 'cache', x: -8, depth: 35, radius: 2.3 } as const)
+const citySeabed = 26
+const industrySeabed = 46
 export const regions: Readonly<Record<RegionId, Region>> = Object.freeze({
   city: Object.freeze({
-    id: 'city', title: '沉没城区', leg: 'A', seabedDepth: 26,
-    bounds: Object.freeze({ left: -17, right: 17, deepest: 26 }), sites: Object.freeze([cityGate]),
+    id: 'city', title: '沉没城区', leg: 'A', seabedDepth: citySeabed,
+    bounds: Object.freeze({ left: -17, right: 17, deepest: citySeabed }), sites: Object.freeze([cityGate]),
   }),
   industry: Object.freeze({
-    id: 'industry', title: '深水工业区', leg: 'B', seabedDepth: 46,
-    bounds: Object.freeze({ left: -20, right: 20, deepest: 46 }), sites: Object.freeze([maintenanceCache]),
+    id: 'industry', title: '深水工业区', leg: 'B', seabedDepth: industrySeabed,
+    bounds: Object.freeze({ left: -20, right: 20, deepest: industrySeabed }), sites: Object.freeze([maintenanceCache]),
   }),
 })
 

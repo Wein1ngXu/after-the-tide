@@ -1,7 +1,7 @@
 import { depthRisk, integrateDiveOxygen } from './dive-risk.ts'
 import { equipmentTiers, type EquipmentLevel } from './equipment.ts'
 
-import { cityGate, regions, type Region } from './regions.ts'
+import { cityGate, regions, type Region, type Site, type SiteId } from './regions.ts'
 export const gate = cityGate
 export const maxDepth = regions.city.bounds.deepest
 export const clamp = (n: number, a: number, b: number) => Math.max(a, Math.min(n, b))
@@ -27,11 +27,26 @@ export class Dive {
     return Math.min(this.region.bounds.deepest, this.region.seabedDepth)
   }
   get site() {
-    return this.region.sites[0]
+    let nearest: Site | undefined
+    let bestDistance = Infinity
+    let bestReachable = false
+    for (const site of this.region.sites) {
+      const distance = this.distanceTo(site)
+      const reachable = distance <= site.radius
+      if ((!bestReachable && reachable) || (bestReachable === reachable && distance < bestDistance)) {
+        nearest = site
+        bestDistance = distance
+        bestReachable = reachable
+      }
+    }
+    return nearest
+  }
+  private distanceTo(site: Site) {
+    return Math.hypot(this.x - site.x, this.depth - site.depth)
   }
   get distance() {
     const site = this.site
-    return site ? Math.hypot(this.x - site.x, this.depth - site.depth) : Infinity
+    return site ? this.distanceTo(site) : Infinity
   }
   get near() {
     return !!this.site && this.distance <= this.site.radius
@@ -91,6 +106,11 @@ export class Interior {
   opened = new Set<number>()
   peeking: number | undefined
   motion: { from: number; to: number } | undefined
+  readonly siteId: SiteId
+
+  constructor(siteId: SiteId = cityGate.id) {
+    this.siteId = siteId
+  }
 
   get exit() {
     return this.current === 0

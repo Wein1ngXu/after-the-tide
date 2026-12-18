@@ -24,7 +24,7 @@ export class Expedition {
     const interiors = this.memory(region).interiors
     let state = interiors.get(site.id)
     if (!state) {
-      state = new Interior()
+      state = new Interior(site.id)
       interiors.set(site.id, state)
     }
     return state

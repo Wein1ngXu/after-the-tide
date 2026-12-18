@@ -25,8 +25,8 @@ export function salvageLedger(ledger: 'carried' | 'stock') {
   return `<section class="salvage-ledger" data-ledger="${ledger}" aria-label="${label}"><strong>${label}</strong>${units || '<span class="empty-ledger">空</span>'}${notice}</section>`
 }
 
-export function offerSalvage(dialog: HTMLDialogElement, location: Interior | string, id: string, taken: () => void, stillReachable = () => true) {
-  const item = salvage.inspect(id, location)
+export function offerSalvage(dialog: HTMLDialogElement, location: Interior | string, id: string, taken: () => void, stillReachable = () => true, point?: string) {
+  const item = salvage.inspect(id, location, point)
   if (!item || dialog.open) return
   dialog.returnValue = ''
   dialog.innerHTML = `<h3 id="dialog-title">${item.name} <span>×${item.quantity}</span></h3>
@@ -41,7 +41,7 @@ export function offerSalvage(dialog: HTMLDialogElement, location: Interior | str
     if (!(e.submitter instanceof HTMLButtonElement) || e.submitter.value !== 'take') return
     e.preventDefault()
     if (!dialog.open) return
-    if (stillReachable() && salvage.collect(item.id, location)) {
+    if (stillReachable() && salvage.collect(item.id, location, item.point)) {
       dialog.close('take')
       taken()
     } else {

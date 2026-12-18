@@ -1,4 +1,4 @@
-import { salvageItems, type SalvageId } from '../core/salvage.ts'
+import { salvageSources, type SalvageFind, type SalvageId } from '../core/salvage.ts'
 import type { Interior } from '../core/explore.ts'
 import { salvage } from './salvage.ts'
 import { sideviewRooms, sideviewWidth, sideviewHeight } from './sideview-layout.ts'
@@ -19,26 +19,31 @@ const art: Record<SalvageId, { x: number; lift: number; shape: string }> = {
 const recoveredMetalArt = `<path d="M-14 4h28v6h-28z" fill="#a36d3f"/>
  <path d="M-6 4v-7l5-5h7l5 5v7z" fill="#f3ba71" stroke="#523e32" stroke-width="1.6"/>
  <circle cx="2" cy="-2" r="2.5" fill="#654c42"/>`
-const inRoom = (room: number) => salvageItems.find(item => item.room === room && !salvage.taken(item.id))
-function anchor(room: number, id: SalvageId) {
+function anchor(room: number, item: SalvageFind) {
   const rect = sideviewRooms.find(r => r.id === room)!
-  const { x, lift } = art[id]
-  return [rect.x + x, rect.y + rect.h - lift]
+  const { x, lift } = art[item.id]
+  // Slot order comes from definitions and stays fixed when a neighbor is taken.
+  const slot = salvageSources.filter(source => source.region === item.region && source.site === item.site &&
+    source.room === room && source.id === item.id).findIndex(source => source.point === item.point)
+  return [rect.x + x + Math.max(0, slot) * 36, rect.y + rect.h - lift]
 }
-export function paintSalvage(room: number) {
-  const item = inRoom(room)
-  if (!item) return ''
-  const [x, y] = anchor(room, item.id)
-  return `<g class="salvage-prop" data-prop="${item.id}" transform="translate(${x} ${y})">${item.id === 'metal-parts' && salvage.available(item.id) === 1 ? recoveredMetalArt : art[item.id].shape}</g>`
+export function paintSalvage(interior: Interior, room: number) {
+  return salvage.inRoom(interior.siteId, room).map(item => {
+    const [x, y] = anchor(room, item)
+    return `<g class="salvage-prop" data-prop="${item.id}" transform="translate(${x} ${y})">${item.id === 'metal-parts' && item.quantity === 1 ? recoveredMetalArt : art[item.id].shape}</g>`
+  }).join('')
+}
+function reachable(interior: Interior) {
+  return salvage.inRoom(interior.siteId, interior.current).filter(item => salvage.inspect(item.id, interior, item.point))
 }
 export function eligibleSalvage(interior: Interior) {
-  const item = inRoom(interior.current)
-  return item && salvage.inspect(item.id, interior)
+  return reachable(interior)[0]
 }
 export function salvageHotspot(interior: Interior) {
-  const item = eligibleSalvage(interior)
-  if (!item) return ''
-  const [x,y] = anchor(interior.current, item.id)
-  return `<button type="button" class="salvage-pickup" data-id="loot-${item.id}" style="--x:${100*x/sideviewWidth}%;--y:${100*y/sideviewHeight}%"
-    aria-label="查看${item.name}"><span aria-hidden="true"></span></button>`
+  return reachable(interior).map(item => {
+    const [x, y] = anchor(interior.current, item)
+    return `<button type="button" class="salvage-pickup" data-id="loot-${item.id}" data-point="${item.point}"
+      style="--x:${100*x/sideviewWidth}%;--y:${100*y/sideviewHeight}%"
+      aria-label="查看${item.name}"><span aria-hidden="true"></span></button>`
+  }).join('')
 }

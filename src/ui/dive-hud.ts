@@ -52,8 +52,9 @@ export function paintDiveHUD(root: HTMLElement, d: Dive) {
   const mark = root.querySelector<HTMLElement>('.safety-tick')!
   // Fixed graduations pan with the camera; they never scale to a region's bed.
   // In the familiar city we keep the existing out-of-range gear label.
-  const offScale = d.region.id === 'city' && d.safeDepth > 26
-  const position = depthPercent(offScale ? 26 : d.safeDepth, shift)
+  const limit = d.region.bounds.deepest
+  const offScale = d.region.id === 'city' && d.safeDepth > limit
+  const position = depthPercent(offScale ? limit : d.safeDepth, shift)
   mark.toggleAttribute('data-off-scale', offScale)
   mark.toggleAttribute('data-edge', position > 89 && !offScale)
   mark.style.top = Math.max(22, Math.min(89, position)) + '%'
@@ -66,6 +67,10 @@ export function paintDiveHUD(root: HTMLElement, d: Dive) {
   marker.hidden = !site || (site.kind === 'cache' &&
     (d.distance > 7 || depthPercent(site.depth, shift) < 10 || depthPercent(site.depth, shift) > 94))
   button.disabled = !d.near
+  const kind = site?.kind ?? ''
+  if (marker.dataset.siteKind !== kind) marker.dataset.siteKind = kind
+  const action = kind === 'cache' ? 'inspect-cache' : 'enter'
+  if (button.dataset.id !== action) button.dataset.id = action
   if (site?.kind === 'interior') {
     label(root, '[data-id=enter]', d.near ? '进入泵站  ·  E' : `泵站入口  ·  ${d.distance.toFixed(1)} m`)
   } else if (site) {

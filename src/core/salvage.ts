@@ -1,5 +1,5 @@
 import type { Interior } from './explore.ts'
-import { cityGate, maintenanceCache, type RegionId } from './regions.ts'
+import { cityGate, maintenanceCache, type RegionId, type SiteId } from './regions.ts'
 
 export const salvageItems = [
   {
@@ -27,88 +27,148 @@ export const salvageItems = [
 
 export type SalvageItem = (typeof salvageItems)[number]
 export type SalvageId = SalvageItem['id']
-type AmountsMap = Map<SalvageId, number>
-type RegionalFind = { id: SalvageId; site: string; room?: number; name: string; quantity: number; description: string }
-const finds: Readonly<Record<RegionId, readonly RegionalFind[]>> = {
-  city: salvageItems.map((item) => ({ ...item, site: cityGate.id })),
-  industry: [{
-    id: 'electronics', site: maintenanceCache.id, quantity: 1, name: '电子元件',
-    description: '深水配电柜内的备用控制板，装在密封盒里',
-  }],
-}
-type RegionSalvage = { remaining: AmountsMap; recover: AmountsMap }
+
+// Point IDs are local to their facility; identical point and type IDs in
+// another facility or region do not refer to the same supply.
+type SourceIdentity = Readonly<{ region: RegionId; site: SiteId; point: string }>
+export type SalvageSource = SourceIdentity & Readonly<{
+  id: SalvageId
+  room?: number
+  quantity: number
+  description: string
+}>
+export type SalvageFind = SalvageSource & Readonly<{ name: string }>
+
+const cityPoints = {
+  'metal-parts': 'repair-bench',
+  'sealed-supplies': 'duty-locker',
+  electronics: 'pump-spares',
+} as const
+export const salvageSources: readonly SalvageSource[] = [
+  ...salvageItems.map(({ name: _, ...item }) => ({
+    ...item, region: 'city' as const, site: cityGate.id, point: cityPoints[item.id],
+  })),
+  {
+    region: 'industry', site: maintenanceCache.id, point: 'cabinet-control-board',
+    id: 'electronics', quantity: 1, description: '深水配电柜内的备用控制板，装在密封盒里',
+  },
+]
+
+const names = Object.fromEntries(salvageItems.map(({ id, name }) => [id, name])) as
+  Readonly<Record<SalvageId, string>>
+const identify = ({ region, site, point }: SourceIdentity) => JSON.stringify([region, site, point])
+type SourceState = { readonly definition: SalvageSource; remaining: number; recover: number }
 
 export type SalvageAmounts = Readonly<Partial<Record<SalvageId, number>>>
 export type ReturnKind = 'safe' | 'oxygen'
-export type ReturnReceipt = Readonly<{ kind: ReturnKind; kept: SalvageAmounts; lost: SalvageAmounts }>
+export type ReturnReceipt = Readonly<{
+  kind: ReturnKind
+  region: RegionId
+  kept: SalvageAmounts
+  lost: SalvageAmounts
+}>
 export const rescueLossChance = 0.30
 
 export class Salvage {
-  private readonly regions = new Map<RegionId, RegionSalvage>()
+  private readonly sources = new Map<string, SourceState>()
   private region: RegionId = 'city'
-  private readonly carrying = new Map<SalvageId, number>()
+  private readonly carrying = new Map<string, number>()
   private readonly storage = new Map<SalvageId, number>()
   private diving = false
 
-  private regional(): RegionSalvage {
-    let state = this.regions.get(this.region)
-    if (!state) {
-      state = { remaining: new Map(finds[this.region].map(({ id, quantity }) => [id, quantity])), recover: new Map() }
-      this.regions.set(this.region, state)
-    }
-    return state
-  }
-
-  // The callback is injected in unit tests. The default is sampled only when a
-  // rescue really occurs, not when carrying or inspecting an item.
+  // Tests can supply isolated fixtures and deterministic rolls. RNG is sampled
+  // per carried unit only for a real oxygen rescue, never when picking it up.
   private readonly random: () => number
-  constructor(random: () => number = () => Math.random()) {
+  constructor(
+    random: () => number = () => Math.random(),
+    definitions: readonly SalvageSource[] = salvageSources,
+  ) {
     this.random = random
+    for (const source of definitions) {
+      const key = identify(source)
+      if (this.sources.has(key)) throw new Error(`Duplicate salvage point: ${key}`)
+      if (!source.site || !source.point || !Object.hasOwn(names, source.id) ||
+          !Number.isInteger(source.quantity) || source.quantity <= 0) {
+        throw new Error(`Invalid salvage point: ${key}`)
+      }
+      this.sources.set(key, {
+        definition: Object.freeze({ ...source }), remaining: source.quantity, recover: 0,
+      })
+    }
   }
 
   beginDive(region: RegionId = 'city'): boolean {
     if (this.diving) return false
     this.region = region
-    const state = this.regional()
-    for (const [id, quantity] of state.recover) {
-      state.remaining.set(id, this.available(id) + quantity)
+    for (const source of this.sources.values()) {
+      if (source.definition.region !== region) continue
+      source.remaining += source.recover
+      source.recover = 0
     }
-    state.recover.clear()
     this.diving = true
     return true
   }
 
   available(id: SalvageId): number {
-    return this.regional().remaining.get(id) ?? 0
+    let count = 0
+    for (const { definition, remaining } of this.sources.values()) {
+      if (definition.region === this.region && definition.id === id) count += remaining
+    }
+    return count
+  }
+
+  availableAt(source: SourceIdentity): number {
+    return source.region === this.region ? this.sources.get(identify(source))?.remaining ?? 0 : 0
   }
 
   taken(id: SalvageId): boolean {
     return this.available(id) === 0
   }
 
-  inspect(id: string, location: Interior | string): RegionalFind | undefined {
-    if (!this.diving) return undefined
-    const item = finds[this.region].find((candidate) => candidate.id === id && (
-      typeof location === 'string'
-        ? candidate.site === location && candidate.room === undefined
-        : candidate.room === location.current && location.visited.has(candidate.room) &&
-          location.peeking === undefined && !location.motion
-    ))
-    if (!item) return undefined
-    const quantity = this.available(item.id)
-    return quantity > 0 ? { ...item, quantity } : undefined
+  private matches(site: SiteId, room?: number): SalvageFind[] {
+    if (!this.diving) return []
+    const finds: SalvageFind[] = []
+    for (const { definition, remaining } of this.sources.values()) {
+      if (definition.region === this.region && definition.site === site &&
+          definition.room === room && remaining > 0) {
+        finds.push({ ...definition, name: names[definition.id], quantity: remaining })
+      }
+    }
+    return finds
   }
 
-  collect(id: string, location: Interior | string): boolean {
-    const item = this.inspect(id, location)
+  atSite(site: SiteId): SalvageFind[] {
+    return this.matches(site)
+  }
+
+  inRoom(site: SiteId, room: number): SalvageFind[] {
+    return this.matches(site, room)
+  }
+
+  inspect(id: string, location: Interior | SiteId, point?: string): SalvageFind | undefined {
+    const matches = typeof location === 'string'
+      ? this.atSite(location)
+      : !location.motion && location.peeking === undefined && location.visited.has(location.current)
+        ? this.inRoom(location.siteId, location.current)
+        : []
+    return matches.find((item) => item.id === id && (point === undefined || item.point === point))
+  }
+
+  collect(id: string, location: Interior | SiteId, point?: string): boolean {
+    const item = this.inspect(id, location, point)
     if (!item) return false
-    this.regional().remaining.set(item.id, 0)
-    this.carrying.set(item.id, this.carried(item.id) + item.quantity)
+    const key = identify(item)
+    this.sources.get(key)!.remaining = 0
+    this.carrying.set(key, item.quantity)
     return true
   }
 
   carried(id: SalvageId): number {
-    return this.carrying.get(id) ?? 0
+    let count = 0
+    for (const [key, quantity] of this.carrying) {
+      if (this.sources.get(key)!.definition.id === id) count += quantity
+    }
+    return count
   }
 
   stock(id: SalvageId): number {
@@ -119,8 +179,7 @@ export class Salvage {
     if (this.diving) return false
     const entries = Object.entries(cost) as [SalvageId, number][]
     if (!entries.length || entries.some(([id, count]) =>
-      !salvageItems.some((item) => item.id === id) ||
-      !Number.isInteger(count) || count <= 0 || this.stock(id) < count,
+      !Object.hasOwn(names, id) || !Number.isInteger(count) || count <= 0 || this.stock(id) < count,
     )) return false
     for (const [id, count] of entries) this.storage.set(id, this.stock(id) - count)
     return true
@@ -130,7 +189,9 @@ export class Salvage {
     if (!this.diving) return undefined
     const kept: Partial<Record<SalvageId, number>> = {}
     const lost: Partial<Record<SalvageId, number>> = {}
-    for (const [id, quantity] of this.carrying) {
+    for (const [key, quantity] of this.carrying) {
+      const source = this.sources.get(key)!
+      const { id } = source.definition
       let lostCount = 0
       if (kind === 'oxygen') {
         for (let i = 0; i < quantity; i++) {
@@ -139,17 +200,16 @@ export class Salvage {
       }
       const keptCount = quantity - lostCount
       if (keptCount) {
-        kept[id] = keptCount
+        kept[id] = (kept[id] ?? 0) + keptCount
         this.storage.set(id, this.stock(id) + keptCount)
       }
       if (lostCount) {
-        lost[id] = lostCount
-        const recovery = this.regional().recover
-        recovery.set(id, (recovery.get(id) ?? 0) + lostCount)
+        lost[id] = (lost[id] ?? 0) + lostCount
+        source.recover += lostCount
       }
     }
     this.carrying.clear()
     this.diving = false
-    return { kind, kept, lost }
+    return { kind, region: this.region, kept, lost }
   }
 }

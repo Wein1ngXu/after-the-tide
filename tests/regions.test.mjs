@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { Scene, Vector3 } from 'three'
+import { addIndustry } from '../src/view/industry.ts'
 import { Drift, cityGate, legSeconds, maintenanceCache, regions, seaLevel, sounding } from '../src/core/regions.ts'
 import { Dive } from '../src/core/explore.ts'
 import { Expedition } from '../src/core/expedition.ts'
@@ -107,4 +109,39 @@ test('A→B→A conserves salvage, returns lost units only to their own site, an
     assert.deepEqual(salvage.settle().kept, {})
   }
   assert.equal(salvage.stock('electronics'), 1)
+})
+
+test('the industrial cabinet mesh and interactive site share coordinates and the configured seabed', () => {
+  const moved = { ...maintenanceCache, x: -11, depth: 39 }
+  const extra = { ...moved, id: 'fixture-secondary', x: 6, depth: 42, radius: 5 }
+  const r = { ...regions.industry, seabedDepth: 53, bounds: { ...regions.industry.bounds, deepest: 53 },
+    sites: [moved, extra] }
+  const scene = new Scene()
+  addIndustry(scene, r)
+  const seabed = scene.getObjectByName('industrial-seabed')
+  assert.equal(seabed.getWorldPosition(new Vector3()).y + seabed.geometry.parameters.height / 2,
+    -r.seabedDepth)
+  const dive = new Dive(3, r)
+  assert.equal(dive.maxDepth, r.seabedDepth)
+  for (const facility of r.sites) {
+    const cabinet = scene.getObjectByName(`industrial-facility:${facility.id}`)
+    assert.deepEqual(cabinet.getWorldPosition(new Vector3()).toArray(), [facility.x, -facility.depth, 0])
+    assert(cabinet.geometry.attributes.position.count > 100, 'the anchor must own the actual cabinet model')
+    Object.assign(dive, { x: facility.x, depth: facility.depth })
+    assert.equal(dive.site, facility)
+    assert.equal(dive.distance, 0)
+    assert(dive.near)
+  }
+})
+
+test('multiple facilities select the closest reachable anchor before an out-of-range marker', () => {
+  const first = { ...maintenanceCache, x: 0, radius: 1 }
+  const second = { ...first, id: 'farther-but-reachable', x: 5, radius: 4 }
+  const dive = new Dive(2, { ...regions.industry, sites: [first, second] })
+  Object.assign(dive, { x: 1.5, depth: first.depth })
+  assert.equal(dive.site, second)
+  assert(dive.near)
+  Object.assign(dive, { x: -2 })
+  assert.equal(dive.site, first)
+  assert(!dive.near)
 })
