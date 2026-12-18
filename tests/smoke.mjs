@@ -1,5 +1,6 @@
 import { checkCount, placeNames, probePeekSwitch, walkPumpStation } from './pump-station.mjs'
 import { preview } from './preview.mjs'
+import { reachPumpEntrance } from './pump-entry.mjs'
 import assert from 'node:assert/strict'
 import { pathToFileURL } from 'node:url'
 
@@ -107,16 +108,7 @@ try {
   await click('iso')
   await click('dive')
   await shot('city')
-  await page.keyboard.down('d')
-  await page.keyboard.down('s')
-  await page.waitForFunction(
-    () => Boolean(document.querySelector('[data-id=enter]:enabled')) &&
-      Number(document.querySelector('#meters')?.textContent) >= 13.2,
-    null,
-    { polling: 'raf', timeout: 16000 },
-  )
-  await page.keyboard.up('s')
-  await page.keyboard.up('d')
+  await reachPumpEntrance(page)
   await shot('gate')
   const depthAtGate = await page.locator('#meters').innerText()
   const oxygenAtGate = Number(await page.locator('#oxygen').innerText())

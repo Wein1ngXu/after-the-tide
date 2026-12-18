@@ -1,0 +1,51 @@
+import assert from 'node:assert/strict'
+import { cityGate } from '../src/core/regions.ts'
+
+// The idle rendering cadence differs between GPUs: holding a fixed diagonal
+// may sail clean past the entrance in a long frame. Approach the actual
+// landmark, recheck after releasing, and correct any overshoot with input.
+export async function reachPumpEntrance(page, { touch = false } = {}) {
+  const controls = { left: 'a', right: 'd', up: 'w', down: 's' }
+  const cdp = touch && await page.context().newCDPSession(page)
+  async function movement(name, stop) {
+    if (cdp) {
+      const box = await page.locator(`[data-dir=${name}]`).boundingBox()
+      assert(box, `missing ${name} movement pad`)
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchStart', touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }],
+      })
+    } else await page.keyboard.down(controls[name])
+    try {
+      await stop()
+    } finally {
+      if (cdp) await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      else await page.keyboard.up(controls[name])
+    }
+  }
+  let last
+  try {
+    for (let misses = 0; misses < 10; misses++) {
+      last = await page.evaluate(() => ({
+        depth: Number(document.querySelector('#meters')?.textContent),
+        x: (parseFloat(document.body.style.getPropertyValue('--diverX')) / 50 - 1) *
+          Math.max(innerWidth / innerHeight * 18, 19),
+        enter: !!document.querySelector('[data-id=enter]:enabled'),
+      }))
+      if (last.enter && Math.hypot(last.x - cityGate.x, last.depth - cityGate.depth) < 1.45) return
+      const axis = Math.abs(last.x - cityGate.x) > 1 ? 'x' : 'depth'
+      const sign = last[axis] < cityGate[axis] ? 1 : -1
+      const value = cityGate[axis] - sign * 0.35
+      const name = axis === 'x' ? (sign > 0 ? 'right' : 'left') : (sign > 0 ? 'down' : 'up')
+      await movement(name, () => page.waitForFunction(({ axis, sign, value }) => {
+        const actual = axis === 'x'
+          ? (parseFloat(document.body.style.getPropertyValue('--diverX')) / 50 - 1) *
+            Math.max(innerWidth / innerHeight * 18, 19)
+          : Number(document.querySelector('#meters')?.textContent)
+        return sign * (actual - value) >= 0
+      }, { axis, sign, value }, { timeout: 12000 }))
+    }
+    assert.fail(`could not stop at pump entrance: ${JSON.stringify(last)}`)
+  } finally {
+    await cdp?.detach?.()
+  }
+}

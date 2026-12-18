@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { checkCount, checkRapidPeekSwitch, placeNames, touchscreenPeek, walkPumpStation } from './pump-station.mjs'
 import { preview } from './preview.mjs'
+import { reachPumpEntrance } from './pump-entry.mjs'
 
 const baseline = process.argv.includes('--capture-baseline')
 const viewports = [
@@ -13,29 +14,6 @@ async function tapCargoCell(page) {
   const { x, y } = await page.evaluate(() =>
     window.__tideBuildProbe().cells.find(c => c.cellX === 5 && c.cellZ === 3))
   await page.touchscreen.tap(x, y)
-}
-
-async function reachGate(page) {
-  const cdp = await page.context().newCDPSession(page)
-  const points = await Promise.all(
-    ['down', 'right'].map(async (dir, id) => {
-      const { x, y, width, height } = await page.locator(`[data-dir=${dir}]`).boundingBox()
-      return { x: x + width / 2, y: y + height / 2, id }
-    }),
-  )
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: points })
-  try {
-    // Stop well inside the gate instead of at the first enabled frame.
-    await page.waitForFunction(
-      () => Boolean(document.querySelector('[data-id=enter]:enabled')) &&
-        Number(document.querySelector('#meters')?.textContent) >= 13.2,
-      null,
-      { polling: 'raf', timeout: 16000 },
-    )
-  } finally {
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-    await cdp.detach()
-  }
 }
 
 async function measureNavigation(cdp) {
@@ -88,7 +66,7 @@ for (const { width, height, build, partial, stress } of viewports) {
     }
     await tap('dive')
     if (stress) await shot('phone-city')
-    await reachGate(page)
+    await reachPumpEntrance(page, { touch: true })
     const atGate = await depth()
     await tap('enter')
     if (baseline) {
