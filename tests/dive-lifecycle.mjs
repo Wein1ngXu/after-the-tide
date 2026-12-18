@@ -2,7 +2,15 @@ import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 import { preview } from './preview.mjs'
 
-const { browser, page, click, errors } = await preview()
+const nativeMode = process.env.TIDE_NATIVE_FREEZE === '1'
+if (nativeMode && process.env.TIDE_NATIVE_CHROME) {
+  process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE = process.env.TIDE_NATIVE_CHROME
+}
+// Each invocation launches a new browser process and a fresh Playwright profile.
+const desktop = process.platform === 'win32' || process.platform === 'darwin' ||
+  Boolean(process.env.DISPLAY || process.env.WAYLAND_DISPLAY)
+const headless = !nativeMode || !desktop
+const { browser, page, click, errors } = await preview(1280, 800, false, { headless })
 const pauseMs = 1750
 const resumeFrames = 4
 
@@ -35,6 +43,7 @@ function xFromGate(snapshot) {
 
 function sameDive(expected, seen, context) {
   assert.equal(seen.scene, 'city', context)
+  assert.equal(seen.region, expected.region, `${context}: region changed`)
   assert.equal(seen.depth, expected.depth, `${context}: depth changed`)
   assert.equal(seen.oxygen, expected.oxygen, `${context}: oxygen changed`)
   assert.equal(seen.gateDistance, expected.gateDistance, `${context}: gate distance changed`)
@@ -42,7 +51,7 @@ function sameDive(expected, seen, context) {
 }
 
 function verifyResume(start, frames, context, maxRate = 3.1) {
-  assert(start.depth >= 8.2 && start.depth <= 26, `${context}: expected submerged test position`)
+  assert(start.depth >= 8.2 && start.depth <= 46, `${context}: expected submerged test position`)
   assert(Number.isFinite(start.oxygen) && start.oxygen > 0)
   assert.equal(frames.length, resumeFrames)
   for (const frame of frames) {
@@ -80,9 +89,11 @@ try {
     const probe = {
       read: () => ({
         scene: document.body.className,
+        region: document.body.dataset.region,
+        visibility: document.visibilityState,
         depth: Number(document.querySelector('#meters')?.textContent),
         oxygen: document.querySelector('.hud progress')?.value,
-        gateDistance: Number(document.querySelector('[data-id=enter]')?.textContent.match(/([\d.]+)\s*m$/)?.[1]),
+        gateDistance: Number(document.querySelector('[data-id=enter], [data-id=inspect-cache]')?.textContent.match(/([\d.]+)\s*m$/)?.[1]),
         cargo: [...document.querySelectorAll('[data-ledger=carried] [data-unit]')]
           .map((node) => [node.dataset.unit, Number(node.dataset.count)]),
         at: performance.now(),
@@ -120,7 +131,7 @@ try {
   // frames continue. This catches unwanted game ticks, not just a browser
   // that happened to stop rendering while frozen. OS tab/window behavior
   // is separate; on compatible Chrome builds, run the trusted CDP case too.
-  for (const kind of ['visibility', 'freeze', 'pagehide']) {
+  if (!nativeMode) for (const kind of ['visibility', 'freeze', 'pagehide']) {
     if (kind !== 'visibility') await click('base')
     await startWhileSwimming()
     const before = await page.evaluate((kind) => {
@@ -175,110 +186,179 @@ try {
     console.log(`Dive lifecycle passed: simulated ${kind} with real Chromium animation frames`)
   }
 
-  if (process.env.TIDE_NATIVE_FREEZE === '1') {
-    await click('base')
-    // preview() uses Browser.newPage() with an owned context; open a real companion
-    // tab through the page so that both targets share the same Chromium context.
+  if (nativeMode) {
+    const dialog = page.locator('dialog[open]')
+    async function take(action) {
+      await click(action)
+      await dialog.locator('button[value=take]').click()
+      await dialog.waitFor({ state: 'hidden' })
+    }
+    async function stock(id) {
+      const unit = page.locator(`[data-ledger=stock] [data-unit="${id}"]`)
+      return await unit.count() ? Number(await unit.getAttribute('data-count')) : 0
+    }
+    async function station() {
+      await swim(['d', 's'], () =>
+        Boolean(document.querySelector('[data-id=enter]:enabled')) &&
+        Number(document.querySelector('#meters')?.textContent) >= 13.2)
+      await enterRoom('enter', 0)
+    }
+
     const [companion] = await Promise.all([
       page.waitForEvent('popup', { timeout: 5000 }),
       page.evaluate(() => { window.open('about:blank', '_blank') }),
     ])
     await page.bringToFront()
-    await click('dive')
-    await swim(['d', 's'], () =>
-      Boolean(document.querySelector('[data-id=enter]:enabled')) &&
-      Number(document.querySelector('#meters')?.textContent) >= 13.2)
-    await enterRoom('enter', 0)
-    await enterRoom('door0', 1)
-    await click('loot-sealed-supplies')
-    const dialog = page.locator('dialog[open]')
-    await dialog.locator('button[value=take]').click()
-    await dialog.waitFor({ state: 'hidden' })
-    await page.locator('[data-ledger=carried] [data-unit=sealed-supplies][data-count="1"]').waitFor()
-    await enterRoom('door0', 0)
-    const explored = await page.locator('.inside .stock').innerText()
-    assert.match(explored, /2\s*\/\s*7/)
-    await click('exit')
 
-    // Swim to the right of the gate and leave space before the horizontal clamp.
-    await swim(['d'], () =>
-      Number(document.querySelector('[data-id=enter]')?.textContent.match(/([\d.]+)\s*m$/)?.[1]) >= 6)
-    await swim(['s'], () => Number(document.querySelector('#meters')?.textContent) === 26)
-    const before = await page.evaluate(() => {
-      const probe = window.diveLifecycleProbe
-      // A previous synthetic freeze/resume or visibility test cannot supply native evidence.
-      probe.native = { armed: true, events: [] }
-      return probe.read()
-    })
-    assert.equal(before.depth, 26)
-    assert(before.oxygen > 45)
-    assert.deepEqual(before.cargo, [['sealed-supplies', 1]])
-    const cdp = await page.context().newCDPSession(page)
-    let native
-    let frozen = false
-    let heldFor
-    await page.keyboard.down('d')
+    async function freezeDive(region, target, maxRate, expectedCargo) {
+      await page.waitForFunction((target) => Number(document.querySelector('#meters')?.textContent) === target, target)
+      const before = await page.evaluate(() => {
+        const probe = window.diveLifecycleProbe
+        probe.native = { armed: true, events: [] }
+        return probe.read()
+      })
+      assert.equal(before.region, region)
+      assert.equal(before.depth, target)
+      assert.equal(before.visibility, 'visible')
+      assert(before.oxygen > 32)
+      assert.deepEqual(before.cargo, expectedCargo)
+      const cdp = await page.context().newCDPSession(page)
+      let frozen = false
+      await page.keyboard.down('d')
+      try {
+        await companion.bringToFront()
+        await page.waitForFunction(() => window.diveLifecycleProbe.native.hidden?.visibility === 'hidden',
+          null, { polling: 50, timeout: 1200 }).catch(() => {})
+        const hidden = await page.evaluate(() => window.diveLifecycleProbe.native)
+        assert.equal(hidden.hidden?.visibility, 'hidden',
+          `${region}: no trusted hidden transition; native events: ${hidden.events.join(' → ') || '(none)'}`)
+        await cdp.send('Page.setWebLifecycleState', { state: 'frozen' })
+        frozen = true
+        const frozenAt = performance.now()
+        await delay(10_050)
+        assert(performance.now() - frozenAt >= 10_000)
+        await cdp.send('Page.setWebLifecycleState', { state: 'active' })
+        frozen = false
+        await page.bringToFront()
+        await page.waitForFunction((count) => window.diveLifecycleProbe.native.frames?.length >= count,
+          resumeFrames, { polling: 40, timeout: 5000 }).catch(() => {})
+        const native = await page.evaluate(() => window.diveLifecycleProbe.native)
+        const events = native.events.join(' → ') || '(none)'
+        assert(native.hidden && native.freeze && native.resumeEvent && native.visible,
+          `${region}: incomplete trusted Chromium events: ${events}`)
+        const order = ['hidden', 'freeze', 'resumeEvent', 'visible'].map((name) => native.events.indexOf(name))
+        assert(order.every((index, i) => !i || index > order[i - 1]), `${region}: unexpected event order: ${events}`)
+        assert.equal(native.freeze.visibility, 'hidden')
+        assert.equal(native.visible.visibility, 'visible')
+        assert(native.resumeEvent.at - native.freeze.at >= 10_000,
+          `${region}: browser freeze/resume samples are less than 10 seconds apart`)
+        assert(Number.isFinite(native.freeze.gateDistance))
+        if (region === 'city') assert(xFromGate(native.freeze) > 8 && xFromGate(native.freeze) < 16)
+        sameDive(native.hidden, native.freeze, `${region}: hidden → freeze`)
+        sameDive(native.freeze, native.resumeEvent, `${region}: freeze → resume`)
+        sameDive(native.freeze, native.visible, `${region}: freeze → visible`)
+        verifyResume(native.resume, native.frames ?? [], `${region}: native freeze/resume at ${target} m`, maxRate)
+        const active = await page.waitForFunction(({ oxygen }) => {
+          const current = window.diveLifecycleProbe.read()
+          return current.oxygen < oxygen - 0.25 && current
+        }, native.resume, { timeout: 4000 }).then((value) => value.jsonValue())
+        assert.equal(active.region, region)
+        assert.equal(active.depth, target)
+        assert.equal(active.gateDistance, native.freeze.gateDistance, 'stale horizontal input leaked')
+        assert.deepEqual(active.cargo, before.cargo)
+        console.log(`Native Chromium ${region}: trusted ${events}; ${Math.round(native.resumeEvent.at - native.freeze.at)} ms at ${target} m, position/oxygen/cargo unchanged`)
+      } finally {
+        if (frozen) await cdp.send('Page.setWebLifecycleState', { state: 'active' })
+        await page.bringToFront()
+        await page.keyboard.up('d')
+        await cdp.detach()
+      }
+    }
+    const nativeFailures = []
+    async function tryNative(region, target, maxRate, cargo) {
+      try {
+        await freezeDive(region, target, maxRate, cargo)
+        return true
+      } catch (error) {
+        nativeFailures.push(error)
+        console.error(`Native Chromium ${region} at ${target} m FAILED: ${error.message}`)
+      }
+    }
     try {
-      // Chromium's focused-tab change must be genuine. No visibility overrides or
-      // dispatchEvent here: use a second tab and CDP's actual renderer freeze.
-      await companion.bringToFront()
-      await cdp.send('Page.setWebLifecycleState', { state: 'frozen' })
-      frozen = true
-      const frozenAt = performance.now()
-      await delay(10_000)
-      heldFor = performance.now() - frozenAt
-      await cdp.send('Page.setWebLifecycleState', { state: 'active' })
-      frozen = false
-      await page.bringToFront()
-      await page.waitForFunction(() => {
-        const { hidden, freeze, resumeEvent, visible } = window.diveLifecycleProbe.native
-        return hidden && freeze && resumeEvent && visible
-      }, null, { polling: 40, timeout: 1200 }).catch(() => {})
-      native = await page.evaluate(() => window.diveLifecycleProbe.native)
-      const events = native.events.join(' → ') || '(none)'
-      assert(native.hidden, `missing trusted Chromium hidden transition; events: ${events}`)
-      assert(native.freeze, `missing trusted Chromium freeze; events: ${events}`)
-      assert(native.resumeEvent, `missing trusted Chromium resume; events: ${events}`)
-      assert(native.visible, `missing trusted Chromium visible transition; events: ${events}`)
-      await page.waitForFunction((count) => window.diveLifecycleProbe.native.frames?.length >= count,
-        resumeFrames, { timeout: 6000 })
-      native = await page.evaluate(() => window.diveLifecycleProbe.native)
-      assert(heldFor >= 9990, 'Chromium must remain frozen for at least ten seconds')
-      const pausedX = xFromGate(native.freeze)
-      assert(pausedX > 8 && pausedX < 16, `horizontal position must be off both clamps, got ${pausedX}`)
-      assert.equal(native.freeze.depth, 26)
-      assert.deepEqual(native.freeze.cargo, [['sealed-supplies', 1]])
-      sameDive(native.hidden, native.freeze, 'trusted hidden → freeze')
-      sameDive(native.freeze, native.resumeEvent, 'trusted native freeze → resume')
-      sameDive(native.freeze, native.visible, 'trusted native freeze → visible')
-      verifyResume(native.resume, native.frames, 'native freeze/resume at 26 m', 14.2)
-      await page.waitForFunction((oxygen) => document.querySelector('.hud progress')?.value < oxygen - 0.25,
-        native.resume.oxygen, { timeout: 6000 })
-      const active = await page.evaluate(() => window.diveLifecycleProbe.read())
-      assert.equal(active.depth, 26, 'post-resume movement requires a fresh key press')
-      assert.equal(xFromGate(active), pausedX, 'held horizontal key leaked through native resume')
-      assert.deepEqual(active.cargo, before.cargo)
-      console.log(`Native Chromium lifecycle: trusted ${native.events.join(' → ')}; ${Math.round(heldFor)} ms frozen at 26 m; x≈${pausedX.toFixed(1)} m and oxygen ${native.freeze.oxygen.toFixed(3)} unchanged; cargo preserved`)
+      await click('dive')
+      await station()
+      await enterRoom('door0', 1)
+      await take('loot-sealed-supplies')
+      await enterRoom('door0', 0)
+      const explored = await page.locator('.inside .stock').innerText()
+      assert.match(explored, /2\s*\/\s*7/)
+      await click('exit')
+      await swim(['d'], () => Number(document.querySelector('[data-id=enter]')?.textContent.match(/([\d.]+)\s*m$/)?.[1]) >= 6)
+      await swim(['s'], () => Number(document.querySelector('#meters')?.textContent) === 26)
+      await tryNative('city', 26, 14.2, [['sealed-supplies', 1]])
+      await swim(['w'], () => Number(document.querySelector('#meters')?.textContent) <= 14.1)
+      await swim(['a'], () => Boolean(document.querySelector('[data-id=enter]:enabled')))
+      await enterRoom('enter', 0)
+      assert.equal(await page.locator('.inside .stock').innerText(), explored)
+      await enterRoom('door0', 1)
+      assert.equal(await page.locator('[data-id=loot-sealed-supplies]').count(), 0)
+
+      await enterRoom('door2', 3)
+      await take('loot-metal-parts')
+      await enterRoom('door2', 1)
+      await enterRoom('door0', 0)
+      await enterRoom('door1', 5)
+      await enterRoom('stairs', 6)
+      await enterRoom('door3', 2)
+      await take('loot-electronics')
+      await enterRoom('door3', 6)
+      await enterRoom('stairs', 5)
+      await enterRoom('door1', 0)
+      await click('exit')
+      await click('base')
+      await dialog.locator('button[value=close]').click()
+      assert.equal(await stock('sealed-supplies'), 1)
+      assert.equal(await stock('metal-parts'), 2)
+      assert.equal(await stock('electronics'), 1)
+      await click('equipment')
+      await dialog.locator('[data-id=upgrade-equipment]').click()
+      await dialog.locator('button[value=close]').click()
+      await page.locator('.drift-status[data-region=industry]').waitFor({ timeout: 55000 })
+      await click('dive')
+      await swim(['s'], () => Number(document.querySelector('#meters')?.textContent) >= 34.8)
+      await take('inspect-cache')
+      await swim(['d'], () => Number(document.querySelector('[data-id=inspect-cache]')?.textContent.match(/([\d.]+)\s*m$/)?.[1]) >= 4)
+      await swim(['s'], () => Number(document.querySelector('#meters')?.textContent) === 46)
+      const industryFrozen = await tryNative('industry', 46, 21.0, [['electronics', 1]])
+      if (industryFrozen) {
+        await swim(['w'], () => Number(document.querySelector('#meters')?.textContent) <= 35.1)
+        await swim(['a'], () => Boolean(document.querySelector('[data-id=inspect-cache]:enabled')))
+        await click('inspect-cache')
+        assert.match(await dialog.innerText(), /已搜空/)
+        assert.equal(await page.locator('[data-ledger=carried] [data-unit=electronics]').getAttribute('data-count'), '1')
+        await dialog.getByRole('button', { name: '知道了' }).click()
+      }
+      assert.equal(await stock('electronics'), 0, 'B cargo must not reach inventory before return')
+      await click('base')
+      await dialog.locator('button[value=close]').click()
+      assert.equal(await stock('electronics'), 1, 'B cargo settled once on safe return')
+      assert.equal(await stock('sealed-supplies'), 1, 'B settlement did not duplicate A cargo')
+      assert.equal(await page.locator('[data-ledger=carried]').count(), 0)
+      await click('dive')
+      await click('base')
+      assert.equal(await stock('electronics'), 1, 'next empty return must not settle B cargo again')
+      assert.equal(await stock('sealed-supplies'), 1)
+      if (nativeFailures.length) {
+        throw new AggregateError(nativeFailures, `Native Chromium failed in ${nativeFailures.length}/2 attempted regions`)
+      }
+      console.log('Native Chromium both regions: prior exploration and collected items preserved after normal controls resumed')
     } finally {
-      if (frozen) await cdp.send('Page.setWebLifecycleState', { state: 'active' })
-      await page.keyboard.up('d')
-      await cdp.detach()
       await companion.close()
     }
-
-    await swim(['w'], () => Number(document.querySelector('#meters')?.textContent) <= 14.1)
-    await swim(['a'], () => Boolean(document.querySelector('[data-id=enter]:enabled')))
-    await enterRoom('enter', 0)
-    assert.equal(await page.locator('.inside .stock').innerText(), explored)
-    await enterRoom('door0', 1)
-    assert.equal(await page.locator('[data-id=loot-sealed-supplies]').count(), 0)
-    assert.equal(await page.locator('[data-ledger=carried] [data-unit=sealed-supplies]').getAttribute('data-count'), '1')
-    console.log('Native Chromium lifecycle: normal controls recovered, with station discoveries and collected item preserved on reentry')
   } else {
-    console.log('Native Chromium lifecycle not requested; only simulated lifecycle cases were run')
+    console.log('Simulation only: run again with TIDE_NATIVE_FREEZE=1 for an independent native Chromium process')
   }
   assert.deepEqual(errors, [], 'browser exceptions, console errors, or failed resources')
-  console.log('Dive lifecycle passed: simulated document visibilitychange with real animation frames')
 } finally {
   await browser.close()
 }

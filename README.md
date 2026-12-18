@@ -24,7 +24,7 @@ npm.cmd ci
 npm.cmd run verify
 ```
 
-单独更新试玩版用 `npm.cmd run build`。不要直接编辑生成的 index.html。完整检查会执行类型检查、规则测试、构建、桌面浏览器、纯键盘、四种横屏触控模拟及五种视口的拾取返航及装备升级，并验证浏览器隐藏和冻结时暂停。浏览器测试使用本机 Chrome，截图写入 .test-output。会在 26 米按实际超深耗氧速度等到自动返航（`npm run salvage:oxygen`），也会实跑五种尺寸的 A→B→A 循环（`npm run regions`）。完整 Chrome 的独立原生生命周期复验可设置 `TIDE_NATIVE_FREEZE=1` 再运行 `npm run dive:lifecycle`；它要求可信的切后台、冻结和回前台事件，不能用模拟通过代替。开发依赖与缓存不需要分发。
+单独更新试玩版用 `npm.cmd run build`。不要直接编辑生成的 index.html。完整检查会执行类型检查、规则测试、构建、桌面浏览器、纯键盘、四种横屏触控模拟及五种视口的拾取返航及装备升级，并验证浏览器隐藏和冻结时暂停。浏览器测试使用本机 Chrome，截图写入 .test-output。会在 26 米按实际超深耗氧速度等到自动返航（`npm run salvage:oxygen`），也会实跑五种尺寸的 A→B→A 循环（`npm run regions`）。完整 Chrome 的独立原生生命周期复验可设置 `TIDE_NATIVE_FREEZE=1` 再运行 `npm run dive:lifecycle`；可用 `TIDE_NATIVE_CHROME` 指定完整 Chrome 可执行文件；它会使用独立进程和临时配置，在 A 区 26 米与 B 区 46 米携物各冻结至少 10 秒。它要求可信的切后台、冻结和回前台事件，不能用模拟通过代替。开发依赖与缓存不需要分发。
 
 ## 文档
 

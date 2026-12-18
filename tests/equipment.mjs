@@ -174,6 +174,12 @@ for (const [width, height, touch] of viewports) {
       await receipt.waitFor({ timeout: 25000 })
       assert.deepEqual(await readRows(receipt.locator('[data-receipt=kept]')), kept, 'receipt kept')
       assert.deepEqual(await readRows(receipt.locator('[data-receipt=lost]')), lost, 'receipt lost')
+      const recovery = receipt.locator('[data-recovery]')
+      if (Object.keys(lost).length) {
+        assert.equal(await recovery.innerText(), '重访航段A的原拾取点可找回遗失物资。')
+      } else {
+        assert.equal(await recovery.count(), 0, 'no lost units: omit the recovery hint')
+      }
     } else {
       const badge = page.locator('.salvage-return[data-return=safe]')
       await badge.waitFor()

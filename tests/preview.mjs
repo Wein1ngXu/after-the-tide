@@ -1,10 +1,11 @@
 import { chromium } from 'playwright-core'
 import { mkdir } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
-export async function preview(width = 1280, height = 800, hasTouch = false) {
+export async function preview(width = 1280, height = 800, hasTouch = false, { headless = true } = {}) {
   const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE
   const browser = await chromium.launch({
     ...(executablePath ? { executablePath } : { channel: 'chrome' }),
+    headless,
     args: ['--enable-unsafe-swiftshader'],
   })
   const page = await browser.newPage({ viewport: { width, height }, hasTouch })

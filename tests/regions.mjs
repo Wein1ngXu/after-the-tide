@@ -36,7 +36,7 @@ for (const [width, height] of viewports) {
     return await status.locator('.drift-position').innerText()
   }
 
-  async function swim(dirs, until, arg) {
+  async function holdSwim(dirs, whileHeld) {
     let cdp
     const keys = { up: 'w', down: 's', left: 'a', right: 'd' }
     if (touch) {
@@ -51,7 +51,7 @@ for (const [width, height] of viewports) {
       for (const dir of dirs) await page.keyboard.down(keys[dir])
     }
     try {
-      await page.waitForFunction(until, arg, { timeout: 12000, polling: 'raf' })
+      return await whileHeld()
     } finally {
       if (cdp) {
         await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
@@ -62,14 +62,34 @@ for (const [width, height] of viewports) {
     }
   }
 
+  const swim = (dirs, until, arg) => holdSwim(dirs, () =>
+    page.waitForFunction(until, arg, { timeout: 12000, polling: 'raf' }))
+  const depth = () => page.locator('#meters').innerText().then(Number)
+  const atDepth = (meters, dir = 'down') => swim([dir], ({ meters, dir }) => {
+    const current = Number(document.querySelector('#meters')?.textContent)
+    return dir === 'down' ? current >= meters : current <= meters
+  }, { meters, dir })
+  const diveState = () => page.evaluate(() => {
+    const tank = document.querySelector('.hud progress')
+    return {
+      depth: Number(document.querySelector('#meters')?.textContent),
+      oxygen: tank?.value,
+      capacity: tank?.max,
+      guide: document.querySelector('#guide')?.textContent,
+      region: document.body.dataset.region,
+      x: document.body.style.getPropertyValue('--diverX'),
+    }
+  })
+
   async function room(action, id) {
     await act(action)
     await page.locator(`[aria-current=location][data-room="${id}"]`).waitFor({ timeout: 4500 })
   }
 
-  async function reachStation() {
+  async function reachStation(capture) {
     await swim(['right', 'down'], () => Boolean(document.querySelector('[data-id=enter]:enabled')) &&
       Number(document.querySelector('#meters')?.textContent) >= 13.2)
+    if (capture) await snapshot(capture)
     await room('enter', 0)
   }
 
@@ -77,6 +97,205 @@ for (const [width, height] of viewports) {
     await act(touch ? 'inspect-salvage' : `loot-${id}`)
     await activate(dialog.locator('button[value=take]'))
     await page.locator(`.salvage-ledger[data-ledger=carried] [data-unit="${id}"][data-count="${count}"]`).waitFor()
+  }
+
+  async function cabinetLayout(targets) {
+    // Poll the actual rendered frames while swimming continuously. Waiting for
+    // a target and then sending a separate touch-end is too coarse at 6m/s.
+    const report = await holdSwim(['down'], () => page.evaluate((targets) => new Promise((resolve) => {
+      const intersect = (a, b) => a && b &&
+        Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 &&
+        Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5
+      function rect(node) {
+        if (!node || !node.getClientRects().length || getComputedStyle(node).visibility !== 'visible') return null
+        const b = node.getBoundingClientRect()
+        return { left: b.left, right: b.right, top: b.top, bottom: b.bottom, width: b.width, height: b.height }
+      }
+      function measure(depth) {
+        const button = document.querySelector('button[data-id=inspect-cache]')
+        const area = rect(button)
+        const siteMark = rect(document.querySelector('.marker i'))
+        const body = getComputedStyle(document.body)
+        const px = (property, dimension) => {
+          const value = body.getPropertyValue(property).trim()
+          return parseFloat(value) * (value.endsWith('%') ? dimension / 100 : 1)
+        }
+        const x = px('--diverX', innerWidth), y = px('--diverY', innerHeight)
+        const m = innerHeight / 36
+        const diver = Number.isFinite(x) && Number.isFinite(y)
+          ? { left: x - 1.35 * m, right: x + 1.35 * m, top: y - 0.66 * m, bottom: y + 0.46 * m }
+          : null
+        const blocks = Object.fromEntries([
+          ['diver', diver],
+          ...[...document.querySelectorAll('.hud, .scale > span, .safety-tick, .pad button, .city [data-ledger=carried], .city [data-id=base]')]
+            .map((node, i) => [node.dataset.dir || node.dataset.mark || node.className || `hud-${i}`, rect(node)]),
+        ])
+        const overlaps = Object.entries(blocks).filter(([, other]) => intersect(area, other)).map(([name]) => name)
+        const center = area && document.elementFromPoint((area.left + area.right) / 2, (area.top + area.bottom) / 2)
+        return { depth, area, siteMark, overlaps, diver: !!diver,
+          hit: !!center && button.contains(center), enabled: button && !button.disabled }
+      }
+      const samples = targets.map(() => null)
+      let violations = []
+      const started = performance.now()
+      function check() {
+        const depth = Number(document.querySelector('#meters')?.textContent)
+        if (depth >= targets[0] - 0.2 && depth <= targets.at(-1) + 0.42 &&
+          document.querySelector('[data-id=inspect-cache]:enabled')) {
+          const frame = measure(depth)
+          if (frame.overlaps.length) violations.push({ depth, overlaps: frame.overlaps })
+          for (const [i, target] of targets.entries()) {
+            if (!samples[i] || Math.abs(depth - target) < Math.abs(samples[i].depth - target))
+              samples[i] = frame
+          }
+        }
+        if (depth >= targets.at(-1) + 0.18 || performance.now() - started > 8000) {
+          resolve({ samples, violations })
+          return
+        }
+        requestAnimationFrame(check)
+      }
+      requestAnimationFrame(check)
+    }), targets))
+    assert.deepEqual(report.violations, [], 'cabinet control overlaps during approach')
+    for (const [i, target] of targets.entries()) {
+      const measured = report.samples[i]
+      assert(measured && Math.abs(measured.depth - target) <= 0.4,
+        `no rendered cabinet frame near ${target} m: ${JSON.stringify(measured)}`)
+      assert(measured.enabled && measured.hit && measured.area?.width >= 44 &&
+        measured.area.height >= 44, `cache target must be independently usable at ${measured.depth} m`)
+      assert(measured.area.left >= -0.5 && measured.area.top >= -0.5 &&
+        measured.area.right <= width + 0.5 && measured.area.bottom <= height + 0.5)
+      assert(measured.siteMark?.width > 0 && measured.siteMark.height > 0 &&
+        measured.siteMark.left >= -0.5 && measured.siteMark.right <= width + 0.5 &&
+        measured.siteMark.top >= -0.5 && measured.siteMark.bottom <= height + 0.5, 'cabinet world marker is clipped')
+      assert(measured.diver, 'camera failed to publish the diver projection')
+    }
+    if (!touch || height === 280) await snapshot('04c-cabinet-approach-active')
+    return report.samples.map(({ depth }) => depth)
+  }
+
+  async function confirmNoMovementDuringInspect() {
+    await holdSwim(touch ? ['down', 'right'] : ['down'], async () => {
+      // Open by the game's actual E shortcut while a physical direction
+      // remains held; this covers stale keyboard and multitouch input.
+      await page.waitForFunction(() => document.querySelector('[data-id=inspect-cache]:enabled') &&
+        Number(document.querySelector('#meters')?.textContent) >= 33, null, { timeout: 4000 })
+      await page.keyboard.press('e')
+      await dialog.locator('[value=take]').waitFor({ timeout: 4000 })
+      const before = await diveState()
+      await page.waitForTimeout(1150)
+      const during = await diveState()
+      assert.equal(during.region, 'industry')
+      assert.equal(during.depth, before.depth, 'held movement must be cleared at modal open')
+      assert.equal(during.x, before.x, 'held horizontal touch must be cleared at modal open')
+      assert(during.oxygen < before.oxygen - 0.5, 'oxygen must continue running with the modal open')
+      if (!touch) await snapshot('04c-cabinet-inspect')
+      // Do not synthesize another touch gesture while the original CDP
+      // fingers are still down: Escape dismisses a real native modal.
+      await page.keyboard.press('Escape')
+      await dialog.waitFor({ state: 'hidden' })
+      await page.waitForTimeout(420)
+      const closed = await diveState()
+      assert.equal(closed.depth, before.depth, 'stale input moved the diver after cancel')
+      assert.equal(closed.x, before.x, 'stale horizontal touch moved the diver after cancel')
+      return closed.depth
+    })
+  }
+
+  async function visibleReceipt(kind, kept, lost, recovery) {
+    const receipt = page.locator(`.return-receipt[data-return="${kind}"]`)
+    await receipt.waitFor({ timeout: 35_000 })
+    for (const [group, expected] of [['kept', kept], ['lost', lost]]) {
+      const units = await receipt.locator(`[data-receipt="${group}"] [data-unit]`).evaluateAll((rows) =>
+        rows.map((row) => [row.dataset.unit, Number(row.dataset.count)]))
+      assert.equal(units.length, Object.keys(expected).length, `${kind} ${group} rows`)
+      assert.deepEqual(Object.fromEntries(units), expected, `${kind} ${group} quantities`)
+    }
+    if (recovery) assert.match(await receipt.locator('[data-recovery]').innerText(), recovery)
+    else assert.equal(await receipt.locator('[data-recovery]').count(), 0, 'no loss must not show a recovery message')
+  }
+
+  async function surfaceWithRecovery(capture) {
+    const result = await swim(['up'], () => {
+      const tank = document.querySelector('.hud progress')
+      return document.querySelector('#guide')?.textContent.includes('海面补氧中') &&
+        { oxygen: tank?.value, capacity: tank?.max }
+    })
+    const before = await result.jsonValue()
+    assert(before.oxygen < before.capacity - 2, 'expected dive oxygen use before refill')
+    await page.waitForFunction((goal) => document.querySelector('.hud progress')?.value >= goal,
+      Math.max(before.oxygen + 2, before.capacity * 0.26), { timeout: 5000 })
+    assert(!(await page.locator('#low-oxygen').isVisible()), 'low-oxygen banner must clear after refilling')
+    if (capture) await snapshot(capture)
+  }
+
+  async function reachCabinet() {
+    await swim(['down'], () => Boolean(document.querySelector('button[data-id=inspect-cache]:enabled')))
+    assert(await zone('industry').isVisible())
+  }
+
+  async function collectCabinet(repeat) {
+    await act('inspect-cache')
+    await dialog.waitFor()
+    assert.match(await dialog.innerText(), /电子元件\s*×\s*1/)
+    const take = dialog.locator('button[value=take]')
+    if (repeat) {
+      await take.evaluate(button => { button.click(); button.click() })
+    } else {
+      await activate(take)
+    }
+    await dialog.waitFor({ state: 'hidden' })
+    const load = page.locator('[data-ledger=carried] [data-unit=electronics]')
+    await load.waitFor()
+    assert.equal(await load.getAttribute('data-count'), '1', 'confirmation cannot duplicate the cache')
+  }
+
+  async function rejectStaleTake() {
+    await act('inspect-cache')
+    await dialog.locator('button[value=take]').waitFor()
+    // Exercise the genuine submit handler with a document lifecycle guard
+    // active, without changing oxygen, depth, or stock.
+    await page.evaluate(() => {
+      document.dispatchEvent(new Event('freeze'))
+      document.querySelector('dialog[open] button[value=take]').click()
+    })
+    try {
+      const feedback = dialog.locator('.salvage-feedback')
+      await feedback.waitFor({ timeout: 3500 })
+      assert.match(await feedback.innerText(), /未能拾取/)
+      assert.equal(await page.locator('[data-ledger=carried] [data-unit]').count(), 0)
+    } finally {
+      await page.evaluate(() => document.dispatchEvent(new Event('resume')))
+    }
+    await activate(dialog.locator('button[value=cancel]'))
+    await dialog.waitFor({ state: 'hidden' })
+  }
+
+  async function lowOxygenModal(capture) {
+    // At 46m the ×8 band makes this practical using the real simulation.
+    await atDepth(46)
+    const deep = await page.evaluate(() => ({
+      depth: Number(document.querySelector('#meters')?.textContent),
+      multiplier: document.querySelector('#risk-multiplier')?.textContent,
+      region: document.body.dataset.region,
+    }))
+    assert.deepEqual(deep, { depth: 46, multiplier: '×8', region: 'industry' })
+    if (capture) await snapshot('05-industry-high-pressure')
+    await page.waitForFunction(() => document.querySelector('.hud progress')?.value <= 61,
+      null, { polling: 'raf', timeout: 12000 })
+    await atDepth(35.1, 'up')
+    await act('inspect-cache')
+    await dialog.locator('button[value=take]').waitFor({ timeout: 4000 })
+    await page.locator('#low-oxygen:visible').waitFor({ timeout: 8000 })
+    await dialog.locator('.dialog-oxygen:visible').waitFor({ timeout: 8000 })
+    const warned = await diveState()
+    assert(warned.oxygen > 0 && warned.oxygen < warned.capacity * 0.25)
+    assert.match(warned.guide, /低氧警告/)
+    assert(await page.locator('#low-oxygen').isVisible())
+    assert(await dialog.locator('.dialog-oxygen').isVisible())
+    await snapshot(capture ? '05b-low-oxygen' : '05d-rescue-imminent')
+    return deep
   }
 
   const ticks = () => page.locator('.scale > span:visible').allTextContents()
@@ -102,7 +321,7 @@ for (const [width, height] of viewports) {
     const cityTicks = await ticks()
     assert(cityTicks.length >= 3, 'depth ruler is visible on first dive')
     await snapshot('02-shallow-city')
-    await reachStation()
+    await reachStation('02b-pump-entrance')
     await room('door0', 1)
     await room('door2', 3)
     await collect('metal-parts', 2)
@@ -142,40 +361,94 @@ for (const [width, height] of viewports) {
       await page.waitForTimeout(25_000)
       assert(await zone('industry').isVisible(), 'a full current leg cannot change the active dive')
       assert.deepEqual(await ticks(), cityTicks, 'ruler did not reveal a different bottom while waiting')
-      await swim(['down'], () => Boolean(document.querySelector('[data-id=inspect-cache]:enabled')))
-      await act('inspect-cache')
-      await activate(dialog.locator('button[value=take]'))
-      await page.locator('[data-ledger=carried] [data-unit=electronics][data-count="1"]').waitFor()
-      await snapshot('04b-industrial-cache')
     }
-    await swim(['down'], () => document.querySelector('#guide')?.textContent.includes('已达潜深极限'))
-    const deep = await page.evaluate(() => ({
-      depth: Number(document.querySelector('#meters')?.textContent),
-      multiplier: document.querySelector('#risk-multiplier')?.textContent,
-      region: document.body.dataset.region,
-    }))
-    assert.equal(deep.depth, 46)
-    assert.equal(deep.multiplier, '×8')
-    assert.equal(deep.region, 'industry')
-    await snapshot('05-industry-high-pressure')
-    await swim(['up'], () => Number(document.querySelector('#meters')?.textContent) <= 29.9)
+    // Discovery requires both distance and a camera-frustum sighting. Stop
+    // when the disabled action first renders, not at the distance-only depth.
+    const firstSight = await swim(['down'], () => {
+      const button = document.querySelector('button[data-id=inspect-cache]:disabled')
+      return button && !button.closest('.marker')?.hidden &&
+        Number(document.querySelector('#meters')?.textContent)
+    })
+    assert((await firstSight.jsonValue()) < 32.7, 'cabinet should become visible before it is reachable')
+    assert(await control('inspect-cache').isVisible())
+    await snapshot('04a-industrial-cabinet-first-sight')
+    const depths = await cabinetLayout([32.8, 34.1, 35])
+    if (!touch) await rejectStaleTake()
+    await atDepth(33.8, 'up')
+    await confirmNoMovementDuringInspect()
+    const afterInspect = await depth()
+    await atDepth(afterInspect + 0.85)
+    assert((await depth()) > afterInspect, 'freshly pressed movement must resume after the modal')
+    await surfaceWithRecovery()
+    await page.waitForFunction(() => document.querySelector('.hud progress')?.value >= 112,
+      null, { timeout: 12000 })
+    const deep = await lowOxygenModal(true)
+    await activate(dialog.locator('button[value=cancel]'))
+    await dialog.waitFor({ state: 'hidden' })
+    await atDepth(29.5, 'up')
     assert.equal(await page.locator('#risk-multiplier').innerText(), '×1')
-    await swim(['up'], () => document.querySelector('#guide')?.textContent.includes('海面补氧中'))
-    const low = await page.locator('progress').evaluate((p) => p.value)
-    assert(low < 110, 'checked after measurable deep-water oxygen use')
-    await page.waitForFunction((low) => document.querySelector('progress')?.value >= low + 3, low)
+    await surfaceWithRecovery('05c-surface-recovery')
     assert(await zone('industry').isVisible())
-    await act('base')
+    await page.waitForFunction(() => document.querySelector('.hud progress')?.value >= 112,
+      null, { timeout: 12000 })
+    await page.evaluate(() => {
+      window.__regionRescueDialogs = 0
+      const dialog = document.querySelector('dialog')
+      new MutationObserver((records) => {
+        for (const record of records) {
+          for (const node of record.addedNodes) {
+            if (node instanceof Element && node.matches('.return-receipt[data-return=oxygen]')) {
+              window.__regionRescueDialogs++
+              window.__regionReturnPosition = document.querySelector('.drift-position')?.textContent
+            }
+          }
+        }
+      }).observe(dialog, { childList: true })
+    })
+    await lowOxygenModal(false)
+    await visibleReceipt('oxygen', {}, {})
+    assert.equal(await dialog.locator('[value=take]').count(), 0, 'rescue must replace the pickup modal')
+    assert.equal(await page.evaluate(() => window.__regionRescueDialogs), 1,
+      'only one rescue modal is allowed for a dive')
+    await snapshot('05e-inspect-interrupted-by-rescue')
+    await settle()
+    await dialog.waitFor({ state: 'hidden' })
+    assert.equal(await page.locator('[data-ledger=stock] [data-unit]').count(), 0,
+      'closing or interrupting an inspection cannot collect the item')
     await readyRegion('industry')
-    const resumedPosition = await status.locator('.drift-position').innerText()
+    const resumedPosition = await page.evaluate(() => window.__regionReturnPosition)
+    assert(resumedPosition, 'capture the actual base position at rescue, not after UI delay')
     const coordinates = (label) => [...label.matchAll(/-?\d+/g)].map(([n]) => Number(n))
     const [beforeE,beforeN] = coordinates(departure)
     const [afterE,afterN] = coordinates(resumedPosition)
     assert(Math.hypot(afterE - beforeE, afterN - beforeN) <= 15,
       `surface position must resume near departure, not advance underwater: ${departure} → ${resumedPosition}`)
-    if (!touch) await settle()
+
+    // The interrupted inspection did not spend the cabinet. A second, real
+    // dive can take exactly one unit. Desktop also proves regional loss/recovery.
+    await act('dive')
+    await zone('industry').waitFor()
+    await reachCabinet()
+    await collectCabinet(true)
+    await snapshot('04b-industrial-cache')
+    if (!touch) {
+      await atDepth(46)
+      await page.waitForFunction(() => {
+        const remaining = document.querySelector('.hud progress')?.value
+        if (!(remaining > 0 && remaining <= 12)) return false
+        const original = Math.random
+        Math.random = () => { Math.random = original; return 0.1 }
+        return true
+      }, null, { polling: 'raf', timeout: 25000 })
+      await visibleReceipt('oxygen', {}, { electronics: 1 }, /航段\s*B.*原拾取点/)
+      await snapshot('05f-industrial-loss-receipt')
+    } else {
+      await act('base')
+      await visibleReceipt('safe', { electronics: 1 }, {})
+    }
+    await settle()
     await page.locator('[data-id=equipment][data-level="2"]').waitFor()
-    assert.equal(await page.locator('[data-ledger=stock] [data-unit=electronics]').count(), touch ? 0 : 1)
+    assert.equal(await page.locator('[data-ledger=stock] [data-unit=electronics]').count(), touch ? 1 : 0)
     await readyRegion('city')
     await act('dive')
     await zone('city').waitFor()
@@ -186,8 +459,35 @@ for (const [width, height] of viewports) {
     assert.equal(await control('loot-metal-parts').count(), 0, 'spent metal must not respawn after A→B→A')
     assert.equal(await control('inspect-salvage').count(), 0)
     await snapshot('06-city-returned')
+    if (!touch) {
+      await room('door2', 1)
+      await room('door0', 0)
+      await room('door1', 5)
+      await room('stairs', 6)
+      await room('door3', 2)
+      assert.equal(await control('loot-electronics').count(), 0, 'B loss must not replenish the A electronics source')
+      await room('door3', 6)
+      await room('stairs', 5)
+      await room('door1', 0)
+      await act('exit')
+      await act('base')
+      await readyRegion('industry')
+      await act('dive')
+      await zone('industry').waitFor()
+      await reachCabinet()
+      await act('inspect-cache')
+      await dialog.waitFor()
+      assert.match(await dialog.innerText(), /电子元件\s*×\s*1/)
+      await snapshot('07-original-region-recovered')
+      await activate(dialog.locator('button[value=take]'))
+      await page.locator('[data-ledger=carried] [data-unit=electronics][data-count="1"]').waitFor()
+      await act('base')
+      await visibleReceipt('safe', { electronics: 1 }, {})
+      await settle()
+      assert.equal(await page.locator('[data-ledger=stock] [data-unit=electronics]').getAttribute('data-count'), '1')
+    }
     assert.deepEqual(errors, [], 'offline browser errors')
-    console.log(`${tag} passed: drift A→B→A, undisclosed seabed, Lv.2 at ${deep.depth} m ×8, surface refill, preserved station and shared inventory`)
+    console.log(`${tag} passed: cabinet layout at ${depths.join('/')} m; movement lock, low oxygen, refill, one modal rescue, drift A→B→A, undisclosed seabed, Lv.2 at ${deep.depth} m ×8${touch ? '' : ', B-loss/A-isolation/B-recovery'}`)
   } catch (cause) {
     throw new Error(`${tag}: ${cause.message}`, { cause })
   } finally {
