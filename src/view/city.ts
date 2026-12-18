@@ -112,8 +112,9 @@ export function createCity(region: Region) {
     new T.PointsMaterial({ color: 0xc4ffff, transparent: true, opacity: 0.54, size: 2 }),
   )
   scene.add(dust)
+  let half = 19
   function layout(d: Dive) {
-    const half = Math.max((innerWidth / innerHeight) * 18, 19)
+    half = Math.max((innerWidth / innerHeight) * 18, 19)
     camera.left = -half
     camera.right = half
     camera.updateProjectionMatrix()
@@ -123,6 +124,8 @@ export function createCity(region: Region) {
   function align(d: Dive) {
     const shift = viewShift(d)
     camera.position.y = -shift
+    document.body.style.setProperty('--diverX', 50 + (d.x / half) * 50 + '%')
+    document.body.style.setProperty('--diverY', depthPercent(d.depth, shift) + '%')
     if (d.site) document.body.style.setProperty('--gateY', depthPercent(d.site.depth, shift) + '%')
     document.body.style.setProperty('--water-cut', Math.max(0, depthPercent(0, shift)) + '%')
     if (region.id === 'industry') {

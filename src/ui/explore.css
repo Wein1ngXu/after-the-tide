@@ -529,3 +529,47 @@ dialog h3 span { color: #ffd592; }
 @media (max-width: 470px) {
   .drift-status { top: 199px; font-size: 10px; padding: 5px 7px; }
 }
+
+/* The cabinet's action sits in a dock, not on the diver or cabinet geometry. */
+.marker[data-site-kind='cache'] {
+  inset: 0;
+  display: block;
+  transform: none;
+  pointer-events: none;
+}
+.marker[data-site-kind='cache'][hidden] { display: none; }
+.marker[data-site-kind='cache'] button {
+  position: absolute;
+  top: max(64px, calc(var(--gap) + 47px));
+  left: max(38%, 165px);
+  min-height: 44px;
+  pointer-events: auto;
+}
+.marker[data-site-kind='cache'] button:disabled { pointer-events: none; }
+.marker[data-site-kind='cache'] i {
+  position: absolute;
+  left: var(--gateX);
+  top: var(--gateY);
+  width: min(10vh, 60px);
+  height: min(10vh, 60px);
+  transform: translate(-50%, -50%);
+  background: transparent;
+  border: 2px dashed #aed9c497;
+  border-radius: 5px;
+  box-shadow: none;
+}
+#low-oxygen { color: #ffbb96; font-weight: 800; }
+.city:has(#low-oxygen:not([hidden])) #guide {
+  color: #ffbb96;
+  font-weight: 800;
+}
+.dialog-oxygen, .salvage-feedback {
+  padding: 6px 9px;
+  border-radius: 6px;
+  color: #ffd4be;
+  background: #58302d;
+  font-weight: 700;
+}
+@media (max-width: 470px) {
+  .marker[data-site-kind='cache'] button { top: 104px; left: auto; right: var(--gap); }
+}

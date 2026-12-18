@@ -1,6 +1,18 @@
 import type { Dive } from '../core/explore.ts'
 import { depthPercent, viewShift } from '../view/dive-projection.ts'
 
+const lowOxygen = (d: Dive) => d.oxygen / d.oxygenCapacity < 0.25
+const oxygenWarning = '低氧警告：请上浮至海面补氧'
+
+export function paintDialogOxygen(dialog: HTMLDialogElement, d: Dive) {
+  const warning = dialog.querySelector<HTMLElement>('.dialog-oxygen')
+  if (!warning) return
+  const low = lowOxygen(d)
+  warning.hidden = !low
+  const message = low ? `氧气仅剩 ${Math.ceil(100 * d.oxygen / d.oxygenCapacity)}% · 关闭窗口后立即上浮补氧` : ''
+  if (warning.textContent !== message) warning.textContent = message
+}
+
 const fixedTicks = [0, 8, 19, 26, 34, 42, 50, 58]
 const riskLabels = { safe: '安全水深', caution: '超出安全深度', pressure: '高压 · 耗氧加快', danger: '危险 · 氧气急降' }
 
@@ -8,6 +20,7 @@ export function diveHUD(d: Dive) {
   return `<div class="hud" aria-label="潜水状态">
     <div>深度 <b id="meters"></b> m <span id="zone"></span></div>
     <div>氧气 <b id="oxygen"></b> % <progress max="${d.oxygenCapacity}" aria-label="氧气储备"></progress></div>
+    <div id="low-oxygen" role="status" hidden>低氧 · 立即上浮</div>
     <div class="safety-row">装备安全 <b id="safe-depth">${d.safeDepth}</b> m</div>
     <div class="risk-row"><span id="risk-status" role="status"></span> <b id="risk-multiplier"></b></div>
   </div>
@@ -25,6 +38,7 @@ export function paintDiveHUD(root: HTMLElement, d: Dive) {
   label(root, '#meters', d.depth.toFixed(1))
   label(root, '#oxygen', String(Math.ceil(100 * d.oxygen / d.oxygenCapacity)))
   label(root, '#zone', d.zone)
+  root.querySelector<HTMLElement>('#low-oxygen')!.hidden = !lowOxygen(d)
   label(root, '#risk-status', riskLabels[level])
   label(root, '#risk-multiplier', `×${multiplier}`)
   root.querySelector('progress')!.value = d.oxygen
@@ -58,10 +72,10 @@ export function paintDiveHUD(root: HTMLElement, d: Dive) {
     label(root, '[data-id=inspect-cache]', d.near ? '调查配电柜  ·  E' : `沉没配电柜  ·  ${d.distance.toFixed(1)} m`)
   }
   label(root, '#guide',
-    d.depth >= d.maxDepth ? '已达潜深极限，向上浮潜'
+    lowOxygen(d) ? oxygenWarning
+      : d.depth >= d.maxDepth ? '已达潜深极限，向上浮潜'
       : d.depth <= 0.2 ? '海面补氧中'
       : d.near ? site?.kind === 'interior' ? '点击入口或按 E 进入' : '点击配电柜或按 E 调查'
-      : d.oxygen / d.oxygenCapacity < 0.25 ? '氧气不足，向上浮至海面补氧'
       : site?.kind === 'interior' ? `方向键 / WASD　·　游向橙色入口（深度 ${site.depth} m）`
       : '方向键 / WASD　·　靠近后才可调查遗迹')
 }

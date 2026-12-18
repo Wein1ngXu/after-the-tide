@@ -2,6 +2,7 @@ import { offerSalvage, salvage, settleReturn } from './ui/salvage.ts'
 import type { ReturnKind } from './core/salvage.ts'
 import { equipment, showEquipment } from './ui/equipment.ts'
 import { showReturn } from './ui/return.ts'
+import { paintDialogOxygen } from './ui/dive-hud.ts'
 import { eligibleSalvage } from './ui/salvage-art.ts'
 import { canvas, resize, drawBase } from './view/world.ts'
 import { root, showBase, baseAction, pick } from './ui/base.ts'
@@ -114,7 +115,7 @@ function returnToBase(kind: ReturnKind) {
   showReturn(dialog, receipt)
 }
 function explain(title: string, body: string) {
-  dialog.innerHTML = `<h3 id="dialog-title">${title}</h3><p>${body}</p><form method="dialog"><button class="primary">知道了</button></form>`
+  dialog.innerHTML = `<h3 id="dialog-title">${title}</h3><p>${body}</p>${scene === 'city' ? '<p class="dialog-oxygen" role="status" hidden></p>' : ''}<form method="dialog"><button class="primary">知道了</button></form>`
   dialog.showModal()
 }
 function act(id: string, keyboard = false) {
@@ -141,13 +142,20 @@ function act(id: string, keyboard = false) {
       if (keyboard) root.querySelector<HTMLButtonElement>('.hatch:enabled')?.focus()
     }
     if (id === 'inspect-cache' && dive.near && dive.site?.kind === 'cache') {
+      clearInput(false)
       const trip = dive
       const site = dive.site
       expedition.discover(dive.region, site)
-      if (!salvage.inspect('electronics', site.id)) return explain('沉没配电柜', '已搜空。成功入库的资源不会刷新。')
-      return offerSalvage(dialog, site.id, 'electronics', () => {
+      if (!salvage.inspect('electronics', site.id)) {
+        explain('沉没配电柜', '已搜空。成功入库的资源不会刷新。')
+        paintDialogOxygen(dialog, dive)
+        return
+      }
+      offerSalvage(dialog, site.id, 'electronics', () => {
         underwater(dive)
-      }, () => scene === 'city' && dive === trip && dive.near)
+      }, () => !paused() && scene === 'city' && dive === trip && dive.near && dive.oxygen > 0)
+      paintDialogOxygen(dialog, dive)
+      return
     }
     if (id === 'base') returnToBase('safe')
   } else {
@@ -185,7 +193,7 @@ canvas.onpointermove = (e) => {
   if (scene === 'base' && e.pointerType === 'mouse') pick(e.clientX, e.clientY, true)
 }
 root.onpointerdown = (e) => {
-  if (paused()) return
+  if (paused() || dialog.open) return
   const button = (e.target as Element).closest('button')
   if (button?.dataset.peek !== undefined && e.button === 0 && startPeek(Number(button.dataset.peek), {pointer:e.pointerId})) {
     button.setPointerCapture(e.pointerId)
@@ -316,12 +324,13 @@ function loop(t: number) {
     drawBase(t / 1000, drift.position)
   }
   if (scene !== 'city') return
-  const input = new Set([...Array.from(pressed, (k) => dirs[k]), ...touches.values()])
+  const input = dialog.open ? new Set<string>() : new Set([...Array.from(pressed, (k) => dirs[k]), ...touches.values()])
   const dx = Number(input.has('right')) - Number(input.has('left'))
   const dy = Number(input.has('down')) - Number(input.has('up'))
   if (dive.step(dt, dx, dy)) return returnToBase('oxygen')
   city!.draw(dive, t / 1000)
   updateDive(dive)
+  if (dialog.open) paintDialogOxygen(dialog, dive)
 }
 resize()
 openScene('base')
