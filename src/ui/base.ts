@@ -3,7 +3,7 @@ import { driftPanel, paintDrift } from './drift.ts'
 import { equipmentButton } from './equipment.ts'
 import { salvage, salvageLedger } from './salvage.ts'
 import { catalog, floors, options, size, sounderParts, type Unit, type Kind, type Floor } from '../core/base.ts'
-import { refresh, cell, highlight, pickUnit } from '../view/world.ts'
+import { refresh, fit, floorProjection, cell, highlight, pickUnit } from '../view/world.ts'
 import type { Mode } from '../view/platform.ts'
 import { icon, partIcon } from './icons.ts'
 export const root = document.querySelector('main')!
@@ -58,6 +58,28 @@ function panel() {
   }
   </footer><button class="help" aria-label="操作说明" data-id="help">${icon('help')}</button>`
   paintDrift(root)
+  fit(mode, floor, mode === 'floor' ? constructionArea() : undefined)
+}
+
+function constructionArea() {
+  const bounds = (selector: string) => root.querySelector(selector)!.getBoundingClientRect()
+  const pad = 7
+  const top = bounds('.base-header').bottom + pad
+  const bottom = bounds('footer').top - pad
+  // Keep the full grid off the floor selector, help control and the right
+  // status rail. Ignore panels outside the vertical work area.
+  const overlaps = (r: DOMRect) => r.top < bottom && r.bottom > top
+  const left = Math.max(0, ...['aside', '.equipment-entry'].map(bounds).filter(overlaps).map(r => r.right)) + pad
+  const right = Math.min(innerWidth, ...['.drift-status', '[data-ledger=stock]', '.help'].map(bounds)
+    .filter(overlaps).map(r => r.left)) - pad
+  return { left, right, top, bottom }
+}
+
+if (new URLSearchParams(location.search).has('tide-build-probe')) {
+  Object.assign(window, { __tideBuildProbe: () => ({
+    floor, selected: selected && { ...selected }, units: base.units.map(u => ({ ...u })),
+    ...floorProjection(floor),
+  }) })
 }
 function hint() {
   if (mode === 'iso') return '选择下方模块开始建造，或点击左侧楼层'

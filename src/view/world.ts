@@ -43,9 +43,8 @@ export function refresh(base: Base, mode: Mode, floor: Floor) {
   ocean.material.uniforms.foam.value = mode === 'iso' ? 1 : 0
   ocean.position.y = mode === 'floor' && floor === 'lower' ? -6 : -2.22
   engine.shadowMap.needsUpdate = true
-  fit(mode, floor)
 }
-export function fit(mode: Mode, floor: Floor) {
+export function fit(mode: Mode, floor: Floor, workArea?: Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'>) {
   const side = mode === 'section',
     top = mode === 'floor' && floor === 'upper'
   const focus = top
@@ -73,8 +72,50 @@ export function fit(mode: Mode, floor: Floor) {
           : new T.Vector3(32, 32, 32),
     )
   camera.lookAt(focus)
-  camera.updateProjectionMatrix()
   camera.updateMatrixWorld()
+  if (mode === 'floor' && workArea) fitFloor(floor, workArea)
+  camera.updateProjectionMatrix()
+}
+
+// Fit the grid plane into the clear HUD region, not the canvas bounds.
+// Asymmetric frustum preserves the current view direction and keeps the
+// renderer and raycaster on the same full-viewport coordinates.
+function fitFloor(floor: Floor, area: Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'>) {
+  const points = floorCorners(floor).map(point => point.applyMatrix4(camera.matrixWorldInverse))
+  const [x0, x1] = extent(points.map(p => p.x))
+  const [y0, y1] = extent(points.map(p => p.y))
+  const unitsPerPixel = Math.max(
+    (x1 - x0) / Math.max(1, area.right - area.left),
+    (y1 - y0) / Math.max(1, area.bottom - area.top),
+    1 / (innerHeight * 0.053),
+  )
+  const left = (x1 + x0) / 2 - (area.left + area.right) / 2 * unitsPerPixel
+  const top = (y1 + y0) / 2 + (area.top + area.bottom) / 2 * unitsPerPixel
+  camera.left = left
+  camera.right = left + innerWidth * unitsPerPixel
+  camera.top = top
+  camera.bottom = top - innerHeight * unitsPerPixel
+}
+
+const extent = (values: number[]) => [Math.min(...values), Math.max(...values)]
+function floorCorners(floor: Floor) {
+  const { w, h, y } = floors[floor]
+  return [[0, 0], [w, 0], [w, h], [0, h]].map(([x, z]) =>
+    new T.Vector3(x * 2 - 10, y, z * 2 - 7))
+}
+export function floorProjection(floor: Floor) {
+  const project = (p: T.Vector3) => {
+    const ndc = p.project(camera)
+    return { x: (ndc.x + 1) * innerWidth / 2, y: (1 - ndc.y) * innerHeight / 2 }
+  }
+  const { w, h, y } = floors[floor]
+  return {
+    corners: floorCorners(floor).map(project),
+    cells: Array.from({ length: w * h }, (_, i) => {
+      const cellX = i % w, cellZ = Math.floor(i / w)
+      return { cellX, cellZ, ...project(new T.Vector3(2 * cellX - 9, y, 2 * cellZ - 6)) }
+    }),
+  }
 }
 export function drawBase(t: number, position: { east: number; north: number }) {
   ocean.material.uniforms.time.value = t

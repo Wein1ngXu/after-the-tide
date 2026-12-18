@@ -583,3 +583,10 @@ dialog h3 span { color: #ffd592; }
   .drift-reading { white-space: nowrap; }
   .drift-safe:not([hidden]) { display: inline; margin-inline-start: 7px; margin-top: 0; }
 }
+
+/* The desktop carrying row can extend past the old 72px action offset. */
+@media (min-height: 476px) {
+  .marker[data-site-kind='cache'] button {
+    top: max(82px, calc(var(--gap) + 57px));
+  }
+}

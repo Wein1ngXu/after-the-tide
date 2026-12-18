@@ -446,3 +446,38 @@ dialog h3 {
   .shelf button > svg { height: 24px; }
   footer:has(.shelf) { gap: 2px; }
 }
+
+/* Reserve a stable construction dock before a preview exists; changing the
+   selection must not shift the deck or bring a button over the next tap. */
+.floor footer .hint {
+  min-height: 50px;
+  max-width: calc(100vw - 24px);
+}
+.floor footer .hint button {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+}
+@media (max-height: 475px) and (orientation: landscape) {
+  .floor footer .shelf button {
+    min-height: 44px;
+  }
+}
+@media (max-height: 330px) and (min-width: 540px) and (orientation: landscape) {
+  .floor footer {
+    width: calc(100% - 2 * var(--gap));
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: end;
+    justify-items: stretch;
+    gap: 8px;
+  }
+  .floor footer .shelf { grid-area: 1 / 1; }
+  .floor footer .hint {
+    grid-area: 1 / 2;
+    white-space: normal;
+    line-height: 1.2;
+  }
+}
+@media (max-height: 330px) and (min-width: 540px) and (orientation: landscape) {
+  .floor .help { top: auto; bottom: calc(var(--gap) + 64px); }
+}

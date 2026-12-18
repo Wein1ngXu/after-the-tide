@@ -80,7 +80,13 @@ if (process.argv[2] === '--capture-repair-evidence') {
 const { browser, page, errors, shot, click } = await preview()
 const hint = () => page.locator('.hint').innerText()
 const stock = () => page.locator('.stock b').innerText()
+async function tapCargoCell() {
+  const { x, y } = await page.evaluate(() =>
+    window.__tideBuildProbe().cells.find(c => c.cellX === 5 && c.cellZ === 3))
+  await page.mouse.click(x, y)
+}
 try {
+  await page.goto(page.url() + '?tide-build-probe')
   await shot('base')
   await click('help')
   await page.locator('dialog button').click()
@@ -92,7 +98,7 @@ try {
     await shot(floor)
   }
   await click('cargo')
-  await page.mouse.click(707, 387)
+  await tapCargoCell()
   await page.keyboard.press('r')
   console.log(await hint())
   await shot('selected')
@@ -146,7 +152,7 @@ try {
   assert.equal(await stock(), '74')
   await click('deck')
   await click('remove')
-  await page.mouse.click(707, 387)
+  await tapCargoCell()
   await click('confirm')
   assert.equal(await stock(), '80')
   assert.deepEqual(errors, [])
