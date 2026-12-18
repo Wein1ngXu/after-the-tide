@@ -1,3 +1,4 @@
+import { driftPanel, paintDrift } from './drift.ts'
 import { equipmentButton } from './equipment.ts'
 import { salvageLedger } from './salvage.ts'
 import { Base, catalog, floors, options, size, type Unit, type Kind, type Floor } from '../core/base.ts'
@@ -34,6 +35,7 @@ function panel() {
   <button class="primary" data-id="dive">${icon('dive')}下潜探索</button></div></header>
   ${salvageLedger('stock')}
   ${equipmentButton()}
+  ${driftPanel()}
   ${section ? '<div class="level">海平面　± 0 m</div>' : `<aside>${(['upper', 'deck', 'lower'] as Floor[]).map((f) => `<button data-id="${f}" class="${mode === 'floor' && floor === f ? 'on' : ''}"><strong>${floors[f].code}</strong>${floors[f].name}</button>`).join('')}</aside>`}
   <footer>${
     section
@@ -53,6 +55,7 @@ function panel() {
     <button data-id="remove" class="${removing ? 'active' : ''}">${icon('remove')}拆除</button></div>`
   }
   </footer><button class="help" aria-label="操作说明" data-id="help">${icon('help')}</button>`
+  paintDrift(root)
 }
 function hint() {
   if (mode === 'iso') return '选择下方模块开始建造，或点击左侧楼层'

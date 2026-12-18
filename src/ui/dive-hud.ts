@@ -1,6 +1,7 @@
-import { gate, maxDepth, type Dive } from '../core/explore.ts'
+import type { Dive } from '../core/explore.ts'
+import { depthPercent, viewShift } from '../view/dive-projection.ts'
 
-const ordinate = (depth: number) => ((depth + 6) / 36) * 100
+const fixedTicks = [0, 8, 19, 26, 34, 42, 50, 58]
 const riskLabels = { safe: '安全水深', caution: '超出安全深度', pressure: '高压 · 耗氧加快', danger: '危险 · 氧气急降' }
 
 export function diveHUD(d: Dive) {
@@ -10,9 +11,8 @@ export function diveHUD(d: Dive) {
     <div class="safety-row">装备安全 <b id="safe-depth">${d.safeDepth}</b> m</div>
     <div class="risk-row"><span id="risk-status" role="status"></span> <b id="risk-multiplier"></b></div>
   </div>
-  <div class="scale">${[0, 8, 19, maxDepth].map((n) => `<span style="top:${ordinate(n)}%">— ${n} m</span>`).join('')}
-  <div class="safety-tick" style="top:${ordinate(Math.min(d.safeDepth, maxDepth))}%"
-    ${d.safeDepth > maxDepth ? 'data-off-scale' : ''}>安全 ${d.safeDepth} m${d.safeDepth > maxDepth ? ' ↓ · 超出本区' : ' ─'}</div></div>`
+  <div class="scale">${(d.region.id === 'city' ? fixedTicks.slice(0, 4) : fixedTicks).map((n) => `<span data-mark="${n}" hidden>— ${n} m</span>`).join('')}
+  <div class="safety-tick"></div></div>`
 }
 
 function label(root: HTMLElement, selector: string, value: string) {
@@ -28,13 +28,40 @@ export function paintDiveHUD(root: HTMLElement, d: Dive) {
   label(root, '#risk-status', riskLabels[level])
   label(root, '#risk-multiplier', `×${multiplier}`)
   root.querySelector('progress')!.value = d.oxygen
-  const button = root.querySelector<HTMLButtonElement>('[data-id=enter]')!
+
+  const shift = viewShift(d)
+  for (const tick of root.querySelectorAll<HTMLElement>('.scale [data-mark]')) {
+    const position = depthPercent(Number(tick.dataset.mark), shift)
+    tick.hidden = position < 13 || position > 93
+    tick.style.top = position + '%'
+  }
+  const mark = root.querySelector<HTMLElement>('.safety-tick')!
+  // Fixed graduations pan with the camera; they never scale to a region's bed.
+  // In the familiar city we keep the existing out-of-range gear label.
+  const offScale = d.region.id === 'city' && d.safeDepth > 26
+  const position = depthPercent(offScale ? 26 : d.safeDepth, shift)
+  mark.toggleAttribute('data-off-scale', offScale)
+  mark.toggleAttribute('data-edge', position > 89 && !offScale)
+  mark.style.top = Math.max(22, Math.min(89, position)) + '%'
+  if (offScale) mark.style.top = position + '%'
+  label(root, '.safety-tick', `安全 ${d.safeDepth} m${offScale ? ' ↓ · 超出本区' : position > 89 ? ' ↓' : position < 22 ? ' ↑' : ' ─'}`)
+
+  const site = d.site
+  const button = root.querySelector<HTMLButtonElement>('.marker button')!
+  const marker = button.parentElement!
+  marker.hidden = !site || (site.kind === 'cache' &&
+    (d.distance > 7 || depthPercent(site.depth, shift) < 10 || depthPercent(site.depth, shift) > 94))
   button.disabled = !d.near
-  label(root, '[data-id=enter]', d.near ? '进入泵站  ·  E' : `泵站入口  ·  ${d.distance.toFixed(1)} m`)
+  if (site?.kind === 'interior') {
+    label(root, '[data-id=enter]', d.near ? '进入泵站  ·  E' : `泵站入口  ·  ${d.distance.toFixed(1)} m`)
+  } else if (site) {
+    label(root, '[data-id=inspect-cache]', d.near ? '调查配电柜  ·  E' : `沉没配电柜  ·  ${d.distance.toFixed(1)} m`)
+  }
   label(root, '#guide',
-    d.depth >= maxDepth ? '已达潜深极限，向上浮潜'
+    d.depth >= d.maxDepth ? '已达潜深极限，向上浮潜'
       : d.depth <= 0.2 ? '海面补氧中'
-      : d.near ? '点击入口或按 E 进入'
+      : d.near ? site?.kind === 'interior' ? '点击入口或按 E 进入' : '点击配电柜或按 E 调查'
       : d.oxygen / d.oxygenCapacity < 0.25 ? '氧气不足，向上浮至海面补氧'
-      : `方向键 / WASD　·　游向橙色入口（深度 ${gate.depth} m）`)
+      : site?.kind === 'interior' ? `方向键 / WASD　·　游向橙色入口（深度 ${site.depth} m）`
+      : '方向键 / WASD　·　靠近后才可调查遗迹')
 }

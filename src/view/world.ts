@@ -76,8 +76,9 @@ export function fit(mode: Mode, floor: Floor) {
   camera.updateProjectionMatrix()
   camera.updateMatrixWorld()
 }
-export function drawBase(t: number) {
+export function drawBase(t: number, position: { east: number; north: number }) {
   ocean.material.uniforms.time.value = t
+  ocean.material.uniforms.currentOffset.value.set(position.east, -position.north)
   engine.render(scene, camera)
 }
 const ray = new T.Raycaster()

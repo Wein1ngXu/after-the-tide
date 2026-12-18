@@ -25,8 +25,8 @@ export function salvageLedger(ledger: 'carried' | 'stock') {
   return `<section class="salvage-ledger" data-ledger="${ledger}" aria-label="${label}"><strong>${label}</strong>${units || '<span class="empty-ledger">空</span>'}${notice}</section>`
 }
 
-export function offerSalvage(dialog: HTMLDialogElement, interior: Interior, id: string, taken: () => void) {
-  const item = salvage.inspect(id, interior)
+export function offerSalvage(dialog: HTMLDialogElement, location: Interior | string, id: string, taken: () => void, stillReachable = () => true) {
+  const item = salvage.inspect(id, location)
   if (!item || dialog.open) return
   dialog.returnValue = ''
   dialog.innerHTML = `<h3 id="dialog-title">${item.name} <span>×${item.quantity}</span></h3>
@@ -34,7 +34,7 @@ export function offerSalvage(dialog: HTMLDialogElement, interior: Interior, id: 
   <form method="dialog"><button type="submit" value="cancel" autofocus>取消</button>
   <button type="submit" value="take" class="primary">拾取</button></form>`
   dialog.addEventListener('close', () => {
-    if (dialog.returnValue === 'take' && salvage.collect(item.id, interior)) taken()
+    if (dialog.returnValue === 'take' && stillReachable() && salvage.collect(item.id, location)) taken()
   }, { once: true })
   dialog.showModal()
 }

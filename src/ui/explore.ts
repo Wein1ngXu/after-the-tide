@@ -8,12 +8,13 @@ import { dock, peekDirection, peekPose, sideview } from './sideview.ts'
 
 export function underwater(d: Dive) {
   document.body.className = 'city'
+  document.body.dataset.region = d.region.id
   root.innerHTML = `<div class="water"></div>
- <header class="dive-header"><div class="brand">${icon('logo')}<div>沉没城区<small>沿海工业区</small></div></div>
+ <header class="dive-header"><div class="brand">${icon('logo')}<div>${d.region.title}<small>航段 ${d.region.leg} · 本次海域锁定</small></div></div>
  ${salvageLedger('carried')}
  <button class="stock" data-id="base">${icon('back')}返回基地</button></header>
  ${diveHUD(d)}
- <div class="marker"><button data-id="enter"></button><i></i></div>
+ <div class="marker"><button data-id="${d.site?.kind === 'interior' ? 'enter' : 'inspect-cache'}"></button><i></i></div>
  <div class="pad">${['up', 'left', 'down', 'right'].map((dir, i) => `<button data-dir="${dir}" aria-label="${['上浮', '向左', '下潜', '向右'][i]}">${icon('arrow')}</button>`).join('')}</div>
  <footer><div class="hint" id="guide"></div></footer>`
   updateDive(d)

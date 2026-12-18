@@ -489,3 +489,43 @@ dialog h3 span { color: #ffd592; }
 @media (max-width: 470px) {
   .equipment-entry { top: 147px; left: calc(var(--gap) + 66px); }
 }
+
+/* Surface knowledge is deliberately limited to the route and instrument status. */
+.drift-status {
+  position: absolute;
+  top: max(124px, calc(var(--gap) + 106px));
+  right: var(--gap);
+  display: grid;
+  gap: 4px;
+  color: #e0f3ef;
+  background: #102e3be8;
+  border: 1px solid #80bbb34a;
+  border-radius: 10px;
+  padding: 8px 11px;
+  font: 12px system-ui, sans-serif;
+  line-height: 1.25;
+  pointer-events: none;
+}
+.drift-status strong { font: 700 13px system-ui, sans-serif; color: #9ee8d5; }
+.drift-sounding { margin-inline-start: 8px; color: #ffd592; }
+.drift-position, .drift-course { font-variant-numeric: tabular-nums; }
+.city[data-region='industry'] {
+  background: linear-gradient(#4098bd, #c2eff4 var(--water-cut, 16.66%),
+    #215c78 var(--water-cut, 16.66%), #12364f 56%, #061425);
+}
+.city[data-region='industry'] .water {
+  top: var(--water-cut, 16.66%);
+  background: linear-gradient(transparent, #0214288c),
+     repeating-linear-gradient(114deg, transparent 0% 7%, #8de2f00d 10%, transparent 24%);
+  border-top-color: #76b7c97a;
+}
+.city[data-region='industry'] .marker button:enabled { background: #bddccd; }
+.marker[hidden], .scale [hidden] { display: none; }
+.safety-tick[data-edge] { transform: translateY(calc(-100% - 5px)); }
+@media (max-height: 475px) and (orientation: landscape) {
+  .drift-status { top: 94px; font-size: 10px; padding: 5px 7px; gap: 2px; }
+  .drift-status strong { font-size: 11px; }
+}
+@media (max-width: 470px) {
+  .drift-status { top: 199px; font-size: 10px; padding: 5px 7px; }
+}

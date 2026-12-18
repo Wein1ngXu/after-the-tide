@@ -38,7 +38,7 @@ export function eligibleSalvage(interior: Interior) {
 export function salvageHotspot(interior: Interior) {
   const item = eligibleSalvage(interior)
   if (!item) return ''
-  const [x,y] = anchor(item.room, item.id)
+  const [x,y] = anchor(interior.current, item.id)
   return `<button type="button" class="salvage-pickup" data-id="loot-${item.id}" style="--x:${100*x/sideviewWidth}%;--y:${100*y/sideviewHeight}%"
     aria-label="查看${item.name}"><span aria-hidden="true"></span></button>`
 }

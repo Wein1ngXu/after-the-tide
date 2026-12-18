@@ -1,4 +1,5 @@
 import type { Interior } from './explore.ts'
+import { cityGate, maintenanceCache, type RegionId } from './regions.ts'
 
 export const salvageItems = [
   {
@@ -24,19 +25,39 @@ export const salvageItems = [
   },
 ] as const
 
-type SalvageItem = (typeof salvageItems)[number]
+export type SalvageItem = (typeof salvageItems)[number]
 export type SalvageId = SalvageItem['id']
+type AmountsMap = Map<SalvageId, number>
+type RegionalFind = { id: SalvageId; site: string; room?: number; name: string; quantity: number; description: string }
+const finds: Readonly<Record<RegionId, readonly RegionalFind[]>> = {
+  city: salvageItems.map((item) => ({ ...item, site: cityGate.id })),
+  industry: [{
+    id: 'electronics', site: maintenanceCache.id, quantity: 1, name: '电子元件',
+    description: '深水配电柜内的备用控制板，装在密封盒里',
+  }],
+}
+type RegionSalvage = { remaining: AmountsMap; recover: AmountsMap }
+
 export type SalvageAmounts = Readonly<Partial<Record<SalvageId, number>>>
 export type ReturnKind = 'safe' | 'oxygen'
 export type ReturnReceipt = Readonly<{ kind: ReturnKind; kept: SalvageAmounts; lost: SalvageAmounts }>
 export const rescueLossChance = 0.30
 
 export class Salvage {
-  private readonly remaining = new Map<SalvageId, number>(salvageItems.map(({ id, quantity }) => [id, quantity]))
+  private readonly regions = new Map<RegionId, RegionSalvage>()
+  private region: RegionId = 'city'
   private readonly carrying = new Map<SalvageId, number>()
   private readonly storage = new Map<SalvageId, number>()
-  private readonly recoverNextDive = new Map<SalvageId, number>()
   private diving = false
+
+  private regional(): RegionSalvage {
+    let state = this.regions.get(this.region)
+    if (!state) {
+      state = { remaining: new Map(finds[this.region].map(({ id, quantity }) => [id, quantity])), recover: new Map() }
+      this.regions.set(this.region, state)
+    }
+    return state
+  }
 
   // The callback is injected in unit tests. The default is sampled only when a
   // rescue really occurs, not when carrying or inspecting an item.
@@ -45,39 +66,43 @@ export class Salvage {
     this.random = random
   }
 
-  beginDive(): boolean {
+  beginDive(region: RegionId = 'city'): boolean {
     if (this.diving) return false
-    for (const [id, quantity] of this.recoverNextDive) {
-      this.remaining.set(id, this.available(id) + quantity)
+    this.region = region
+    const state = this.regional()
+    for (const [id, quantity] of state.recover) {
+      state.remaining.set(id, this.available(id) + quantity)
     }
-    this.recoverNextDive.clear()
+    state.recover.clear()
     this.diving = true
     return true
   }
 
   available(id: SalvageId): number {
-    return this.remaining.get(id) ?? 0
+    return this.regional().remaining.get(id) ?? 0
   }
 
   taken(id: SalvageId): boolean {
     return this.available(id) === 0
   }
 
-  inspect(id: string, interior: Interior): (Omit<SalvageItem, 'quantity'> & { quantity: number }) | undefined {
-    if (!this.diving || interior.peeking !== undefined || interior.motion) return undefined
-    const item = salvageItems.find(
-      (candidate) => candidate.id === id && candidate.room === interior.current &&
-        interior.visited.has(candidate.room),
-    )
+  inspect(id: string, location: Interior | string): RegionalFind | undefined {
+    if (!this.diving) return undefined
+    const item = finds[this.region].find((candidate) => candidate.id === id && (
+      typeof location === 'string'
+        ? candidate.site === location && candidate.room === undefined
+        : candidate.room === location.current && location.visited.has(candidate.room) &&
+          location.peeking === undefined && !location.motion
+    ))
     if (!item) return undefined
     const quantity = this.available(item.id)
     return quantity > 0 ? { ...item, quantity } : undefined
   }
 
-  collect(id: string, interior: Interior): boolean {
-    const item = this.inspect(id, interior)
+  collect(id: string, location: Interior | string): boolean {
+    const item = this.inspect(id, location)
     if (!item) return false
-    this.remaining.set(item.id, 0)
+    this.regional().remaining.set(item.id, 0)
     this.carrying.set(item.id, this.carried(item.id) + item.quantity)
     return true
   }
@@ -119,7 +144,8 @@ export class Salvage {
       }
       if (lostCount) {
         lost[id] = lostCount
-        this.recoverNextDive.set(id, (this.recoverNextDive.get(id) ?? 0) + lostCount)
+        const recovery = this.regional().recover
+        recovery.set(id, (recovery.get(id) ?? 0) + lostCount)
       }
     }
     this.carrying.clear()

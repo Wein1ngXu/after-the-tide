@@ -1,8 +1,9 @@
 import { depthRisk, integrateDiveOxygen } from './dive-risk.ts'
 import { equipmentTiers, type EquipmentLevel } from './equipment.ts'
 
-export const gate = { x: 4, depth: 14, radius: 2.5 }
-export const maxDepth = 26
+import { cityGate, regions, type Region } from './regions.ts'
+export const gate = cityGate
+export const maxDepth = regions.city.bounds.deepest
 export const clamp = (n: number, a: number, b: number) => Math.max(a, Math.min(n, b))
 export class Dive {
   x = -8
@@ -11,7 +12,9 @@ export class Dive {
   facing = 1
   readonly safeDepth: number
   readonly oxygenCapacity: number
-  constructor(level: EquipmentLevel = 1) {
+  readonly region: Region
+  constructor(level: EquipmentLevel = 1, region: Region = regions.city) {
+    this.region = region
     const spec = equipmentTiers[level]
     this.safeDepth = spec.safeDepth
     this.oxygenCapacity = spec.oxygenCapacity
@@ -20,14 +23,21 @@ export class Dive {
   get risk() {
     return depthRisk(this.depth, this.safeDepth)
   }
+  get maxDepth() {
+    return Math.min(this.region.bounds.deepest, this.region.seabedDepth)
+  }
+  get site() {
+    return this.region.sites[0]
+  }
   get distance() {
-    return Math.hypot(this.x - gate.x, this.depth - gate.depth)
+    const site = this.site
+    return site ? Math.hypot(this.x - site.x, this.depth - site.depth) : Infinity
   }
   get near() {
-    return this.distance <= gate.radius
+    return !!this.site && this.distance <= this.site.radius
   }
   get zone() {
-    return this.depth < 8 ? '浅水区' : this.depth < 19 ? '楼群区' : '深水区'
+    return this.depth < 8 ? '浅水区' : this.depth < 19 ? this.region.id === 'city' ? '楼群区' : '外缘水域' : '深水区'
   }
   // 侧视平面以米计，斜向速度归一化。耗尽时返回平台，不引入死亡惩罚。
   step(seconds: number, dx: number, dy: number) {
@@ -35,13 +45,13 @@ export class Dive {
     const next = integrateDiveOxygen({
       depth: this.depth,
       verticalSpeed: dy * speed,
-      maxDepth,
+      maxDepth: this.maxDepth,
       seconds,
       safeDepth: this.safeDepth,
       oxygen: this.oxygen,
       oxygenCapacity: this.oxygenCapacity,
     })
-    this.x = clamp(this.x + dx * speed * next.time, -17, 17)
+    this.x = clamp(this.x + dx * speed * next.time, this.region.bounds.left, this.region.bounds.right)
     this.depth = next.depth
     if (dx) this.facing = Math.sign(dx)
     this.oxygen = next.oxygen

@@ -8,17 +8,22 @@ import { root, showBase, baseAction, pick } from './ui/base.ts'
 import { Dive, Interior, stairs } from './core/explore.ts'
 import { createCity } from './view/city.ts'
 import { inside, poseDiver, underwater, updateDive, updatePeek } from './ui/explore.ts'
+import { Expedition } from './core/expedition.ts'
+import type { RegionId } from './core/regions.ts'
+import { drift, paintDrift } from './ui/drift.ts'
 import { stairPath } from './ui/sideview-layout.ts'
 
 type Scene = 'base' | 'city' | 'inside'
 let scene: Scene = 'base',
   city: ReturnType<typeof createCity> | undefined
+const cities = new Map<RegionId, ReturnType<typeof createCity>>()
+const expedition = new Expedition()
 let dive = new Dive()
 let last: number | undefined
 let frozen = false
 let pageInactive = false
 const paused = () => document.hidden || frozen || pageInactive
-const rooms = new Interior()
+let rooms = new Interior()
 const pressed = new Set<string>(),
   touches = new Map<number, string>()
 let peekInput: { pointer: number } | { key: string } | undefined
@@ -77,14 +82,22 @@ function clearInput(redraw = true) {
 function openScene(next: Scene) {
   if (scene !== next) last = undefined
   scene = next
-  if (scene !== 'city') delete document.body.dataset.risk
+  if (scene !== 'city') {
+    delete document.body.dataset.risk
+    delete document.body.dataset.region
+  }
   // Input is already cleared; don't touch the outgoing DOM just before replacing it.
   clearInput(false)
   if (scene === 'base') showBase()
   if (scene === 'city') {
-    city ??= createCity()
-    city.layout()
+    city = cities.get(dive.region.id)
+    if (!city) {
+      city = createCity(dive.region)
+      cities.set(dive.region.id, city)
+    }
+    city.layout(dive)
     underwater(dive)
+    city.draw(dive, performance.now() / 1000)
   }
   if (scene === 'inside') inside(rooms)
 }
@@ -92,6 +105,11 @@ function returnToBase(kind: ReturnKind) {
   if (scene !== 'city') return
   const receipt = settleReturn(kind)
   if (!receipt) return
+  if (dialog.open) {
+    dialog.returnValue = ''
+    dialog.close()
+  }
+  drift.endDive()
   openScene('base')
   showReturn(dialog, receipt)
 }
@@ -105,18 +123,31 @@ function act(id: string, keyboard = false) {
     if (id === 'help')
       return explain(
         '操作说明',
-        '选择楼层和建筑，点击格子预览。绿色可建，红色表示冲突。按 R 旋转，确认后扣除钢材。用拆除工具点选建筑底部并确认。Esc 取消。<br><br>下潜后用 WASD、方向键或屏幕按钮游向泵站。靠近后按 E 进入。浮至海面恢复氧气。室内通过相邻房门移动；按住 Q 或窥探按钮查看门后，松开复原。楼梯可上下两层，返回一楼大厅即可离开。点场景物品或底部「查看物品」确认拾取，主动返航全部入库；耗氧救援可能遗失物资，下次下潜可重新打捞。在基地可升级潜水装备。页面切到后台会暂停潜水，回来后需重新按下移动键。',
+        '选择楼层和建筑，点击格子预览。绿色可建，红色表示冲突。按 R 旋转，确认后扣除钢材。用拆除工具点选建筑底部并确认。Esc 取消。<br><br>下潜后用 WASD、方向键或屏幕按钮游向泵站。靠近后按 E 进入。浮至海面恢复氧气。室内通过相邻房门移动；按住 Q 或窥探按钮查看门后，松开复原。楼梯可上下两层，返回一楼大厅即可离开。点场景物品或底部「查看物品」确认拾取，主动返航全部入库；耗氧救援可能遗失物资，下次下潜可重新打捞。在基地可升级潜水装备。页面切到后台会暂停潜水，回来后需重新按下移动键。基地顺着环流依次经过 A、B 两段；潜水时锁定海域，返航后继续漂流。',
       )
     if (id === 'equipment') return showEquipment(dialog, showBase)
     if (id === 'dive') {
-      if (!salvage.beginDive()) return
-      dive = new Dive(equipment.level)
+      if (!salvage.beginDive(drift.region.id)) return
+      dive = new Dive(equipment.level, drift.beginDive())
       openScene('city')
     } else baseAction(id)
   } else if (scene === 'city') {
-    if (id === 'enter' && dive.near) {
+    if (id === 'enter' && dive.near && dive.site) {
+      const interior = expedition.interior(dive.region, dive.site)
+      if (!interior) return
+      expedition.discover(dive.region, dive.site)
+      rooms = interior
       openScene('inside')
       if (keyboard) root.querySelector<HTMLButtonElement>('.hatch:enabled')?.focus()
+    }
+    if (id === 'inspect-cache' && dive.near && dive.site?.kind === 'cache') {
+      const trip = dive
+      const site = dive.site
+      expedition.discover(dive.region, site)
+      if (!salvage.inspect('electronics', site.id)) return explain('沉没配电柜', '已搜空。成功入库的资源不会刷新。')
+      return offerSalvage(dialog, site.id, 'electronics', () => {
+        underwater(dive)
+      }, () => scene === 'city' && dive === trip && dive.near)
     }
     if (id === 'base') returnToBase('safe')
   } else {
@@ -250,7 +281,7 @@ window.onkeydown = (e) => {
     const button = e.target
     if (button instanceof HTMLButtonElement && root.contains(button) && !button.disabled) {
       const id = button.dataset.id
-      if (id && (scene === 'inside' || id === 'enter')) {
+      if (id && (scene === 'inside' || id === 'enter' || id === 'inspect-cache')) {
         e.preventDefault()
         if (!e.repeat) act(id, true)
         return
@@ -258,7 +289,7 @@ window.onkeydown = (e) => {
     }
   }
   if (e.repeat) return
-  if (e.code === 'KeyE' && scene === 'city') act('enter', true)
+  if (e.code === 'KeyE' && scene === 'city') act(dive.site?.kind === 'cache' ? 'inspect-cache' : 'enter', true)
   if (scene === 'base') {
     if (e.code === 'KeyR') act('rotate')
     if (e.code === 'Escape') act('cancel')
@@ -279,7 +310,11 @@ function loop(t: number) {
   if (t - last < 1000 / 45) return
   const dt = (t - last) / 1000
   last = t
-  if (scene === 'base') drawBase(t / 1000)
+  if (scene === 'base') {
+    drift.advance(dt)
+    paintDrift(root)
+    drawBase(t / 1000, drift.position)
+  }
   if (scene !== 'city') return
   const input = new Set([...Array.from(pressed, (k) => dirs[k]), ...touches.values()])
   const dx = Number(input.has('right')) - Number(input.has('left'))
