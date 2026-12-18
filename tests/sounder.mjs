@@ -1,11 +1,22 @@
 import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
-import { OrthographicCamera, Vector3 } from 'three'
+import { pathToFileURL } from 'node:url'
 import { preview } from './preview.mjs'
 
 const sizes = [[1280, 800], [844, 390], [667, 375], [568, 320], [640, 280]]
 const shallow = 'shallow-junction-box'
 const deep = 'submerged-switchgear'
+const baseline = process.argv[2] === '--reproduce-baseline' ? process.argv[3] : undefined
+if (process.argv[2] === '--reproduce-baseline') assert(baseline, 'provide the untouched 670133b index.html')
+const requestedSizes = process.env.TIDE_SOUNDER_VIEWPORT?.split(',')
+if (requestedSizes) assert(requestedSizes.every(size => sizes.some(([w, h]) => size === `${w}x${h}`)),
+  'TIDE_SOUNDER_VIEWPORT must name a supported viewport or a comma-separated list')
+// Forensic coordinates measured on the untouched 670133b build. Never
+// used by the fixed-game tests, which read the live Three.js camera probe.
+const baselineTouches = {
+  '568x320': { '5,3': { x: 287.04, y: 161.86 }, '9,4': { x: 337.71, y: 206.81 } },
+  '640x280': { '5,3': { x: 322.66, y: 141.63 }, '9,4': { x: 367, y: 180.96 } },
+}
 const inventories = {
   none: {}, electronics: { electronics: 1 }, gear: { 'metal-parts': 2, electronics: 1 },
 }
@@ -54,47 +65,114 @@ async function exercise(width, height, route) {
     assert.equal(await panel.count(), 0, 'base detector must not act as an underwater map')
   }
 
-  async function swim(keys, predicate, arg) {
-    for (const key of keys) await page.keyboard.down(key)
-    try {
-      return await page.waitForFunction(predicate, arg, { timeout: 14_000, polling: 'raf' })
-    } finally {
-      for (const key of keys) await page.keyboard.up(key)
+  async function swim(keys, predicate, arg, timeout = 14_000) {
+    const cdp = touch ? await page.context().newCDPSession(page) : null
+    const directions = { a: 'left', d: 'right', s: 'down', w: 'up' }
+    if (cdp) {
+      const touchPoints = await Promise.all(keys.map(async (key, id) => {
+        const b = await page.locator(`[data-dir="${directions[key]}"]`).boundingBox()
+        assert(b, `missing touch direction ${directions[key]}`)
+        return { id, x: b.x + b.width / 2, y: b.y + b.height / 2 }
+      }))
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints })
+    } else {
+      for (const key of keys) await page.keyboard.down(key)
     }
+    try {
+      return await page.waitForFunction(predicate, arg, { timeout, polling: 'raf' })
+    } finally {
+      if (cdp) {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+        await cdp.detach()
+      } else {
+        for (const key of keys) await page.keyboard.up(key)
+      }
+    }
+  }
+
+  async function boundNavigationTimestamps() {
+    // Only a fallback after repeated real touch corrections fail under
+    // software-render stalls. Keep real frames, controls, integrator and
+    // raycasts; cap unusually long frame deltas during fine positioning.
+    // Never use this during actual oxygen exhaustion, drift or settlement.
+    await page.evaluate(() => {
+      const native = window.requestAnimationFrame
+      let active = true, previous = performance.now(), stamp = previous
+      const rebase = () => {
+        document.dispatchEvent(new Event('freeze'))
+        document.dispatchEvent(new Event('resume'))
+      }
+      window.requestAnimationFrame = callback => native.call(window, t => {
+        if (!active) return callback(t)
+        if (t > previous) {
+          stamp += Math.min(t - previous, 32)
+          previous = t
+        }
+        callback(stamp)
+      })
+      window.__restoreSounderNavigationClock = () => {
+        active = false
+        window.requestAnimationFrame = native
+        delete window.__restoreSounderNavigationClock
+        rebase()
+      }
+      rebase()
+    })
   }
 
   async function approachCache(site) {
     const shallowSite = site === shallow
-    const goal = { x: shallowSite ? -13 : -8, depth: shallowSite ? 10 : 35 }
+    // The Lv.1 isolation check can inspect B from the shallower side of
+    // the same radius, without unnecessarily entering its fastest O2 band.
+    const goal = { x: shallowSite ? -13 : -8, depth: shallowSite ? 10 : 34.2 }
     const readPosition = () => page.evaluate(() => {
       const viewHalf = Math.max(innerWidth / innerHeight * 18, 19)
       return {
         x: (parseFloat(document.body.style.getPropertyValue('--diverX')) / 50 - 1) * viewHalf,
         depth: Number(document.querySelector('#meters')?.textContent),
+        oxygen: document.querySelector('.hud progress')?.value ?? null,
+        region: document.body.dataset.region ?? null,
+        dialog: document.querySelector('dialog[open] h3')?.textContent ?? null,
       }
     })
     // Approach the real source center axis by axis. A frame with an enabled
     // action is not enough: a busy renderer can advance another metre while
     // CDP is releasing the key. Correct overshoots using ordinary controls
     // and require the action to remain enabled when the keys are all up.
-    let at
-    for (let attempt = 0; attempt < 12; attempt++) {
-      at = await readPosition()
-      if (Math.abs(at.x - goal.x) <= 1.15 && Math.abs(at.depth - goal.depth) <= 1.15 &&
-        await cache(site).isEnabled({ timeout: 1000 })) return
-      const axis = Math.abs(at.x - goal.x) > 1.15 ? 'x' : 'depth'
-      const sign = at[axis] < goal[axis] ? 1 : -1
-      const threshold = goal[axis] - sign * 0.5
-      const key = axis === 'x' ? (sign > 0 ? 'd' : 'a') : (sign > 0 ? 's' : 'w')
-      await swim([key], ({ axis, sign, threshold }) => {
-        const half = Math.max(innerWidth / innerHeight * 18, 19)
-        const current = axis === 'x'
-          ? (parseFloat(document.body.style.getPropertyValue('--diverX')) / 50 - 1) * half
-          : Number(document.querySelector('#meters')?.textContent)
-        return (current - threshold) * sign >= 0
-      }, { axis, sign, threshold })
+    let at, limited = false
+    try {
+      for (let attempt = 0; attempt < 12; attempt++) {
+        at = await readPosition()
+        assert(at.region, `dive ended while approaching ${site}: ${JSON.stringify(at)}`)
+        if (Math.abs(at.x - goal.x) <= 1.15 && Math.abs(at.depth - goal.depth) <= 1.15 &&
+          await cache(site).isEnabled({ timeout: 1000 })) return
+        if (attempt === 4 && touch && !baseline) {
+          await boundNavigationTimestamps()
+          limited = true
+          console.log(`${tag} ${site}: bounded frame delays for fine touch alignment; real clock restored before interaction`)
+        }
+        const axis = Math.abs(at.x - goal.x) > 1.15 ? 'x' : 'depth'
+        const sign = at[axis] < goal[axis] ? 1 : -1
+        const threshold = goal[axis] - sign * 0.5
+        const key = axis === 'x' ? (sign > 0 ? 'd' : 'a') : (sign > 0 ? 's' : 'w')
+        try {
+          await swim([key], ({ axis, sign, threshold }) => {
+            if (!document.body.dataset.region) return true
+            const half = Math.max(innerWidth / innerHeight * 18, 19)
+            const current = axis === 'x'
+              ? (parseFloat(document.body.style.getPropertyValue('--diverX')) / 50 - 1) * half
+              : Number(document.querySelector('#meters')?.textContent)
+            return (current - threshold) * sign >= 0
+          }, { axis, sign, threshold }, limited ? 26_000 : 14_000)
+        } catch (cause) {
+          const stopped = await readPosition()
+          throw new Error(`failed swimming ${key} to ${site}, ${axis} target ${threshold}: ${JSON.stringify(at)} → ${JSON.stringify(stopped)}`, { cause })
+        }
+      }
+      assert.fail(`could not reach and stop at ${site}: ${JSON.stringify(at)}`)
+    } finally {
+      if (limited) await page.evaluate(() => window.__restoreSounderNavigationClock())
     }
-    assert.fail(`could not reach and stop at ${site}: ${JSON.stringify(at)}`)
   }
 
   async function shallowPickup({ image, empty = false } = {}) {
@@ -117,7 +195,7 @@ async function exercise(width, height, route) {
     if (empty) {
       assert.match(await dialog.innerText(), /已搜空/)
       assert.equal(await button('take').count(), 0)
-      await page.keyboard.press('Escape')
+      await activate(dialog.getByRole('button', { name: '知道了' }))
     } else {
       assert.match(await dialog.innerText(), /电子元件\s*×\s*1/)
       if (image) await snapshot('03-shallow-electronics')
@@ -185,27 +263,71 @@ async function exercise(width, height, route) {
     await close()
   }
 
-  function deckPoint(x, z) {
-    // Visible pointer hit at the center of a specified deck cell. No state
-    // mutation or test-only in-game API: use ordinary mouse/touch on the canvas.
-    const ratio = width / height
-    const widthInWorld = Math.max(36, 31 * ratio * (height < 540 ? 1.13 : 1))
-    const camera = new OrthographicCamera(-widthInWorld / 2, widthInWorld / 2,
-      widthInWorld / ratio / 2, -widthInWorld / ratio / 2, 0.1, 250)
-    const focus = new Vector3(0.4, -0.45, -0.3)
-    camera.position.copy(focus).add(new Vector3(24, 59, 36))
-    camera.lookAt(focus)
-    camera.updateMatrixWorld()
-    const point = new Vector3(2 * x - 9, 0, 2 * z - 6).project(camera)
-    return { x: (point.x + 1) * width / 2, y: (1 - point.y) * height / 2 }
+  function originalDeckPoint(x, z) {
+    const point = baselineTouches[`${width}x${height}`]?.[`${x},${z}`]
+    assert(point, `no historical touch coordinate for ${width}x${height} (${x},${z})`)
+    return point
+  }
+  const probe = () => page.evaluate(() => window.__tideBuildProbe())
+  const projectedCell = async (x, z) => {
+    if (route === 'baseline') return originalDeckPoint(x, z)
+    const p = (await probe()).cells.find(p => p.cellX === x && p.cellZ === z)
+    assert(p, `Three.js floor camera did not project (${x},${z})`)
+    return p
   }
   const pickCell = async (x, z) => {
-    const p = deckPoint(x, z)
+    const p = await projectedCell(x, z)
     const hitsCanvas = await page.evaluate(({ x, y }) =>
       document.elementFromPoint(x, y)?.tagName === 'CANVAS', p)
     assert(hitsCanvas, `UI overlays deck cell (${x},${z})`)
     if (touch) await page.touchscreen.tap(p.x, p.y)
     else await page.mouse.click(p.x, p.y)
+  }
+  async function selection(x, z, kind) {
+    const selected = (await probe()).selected
+    assert(selected, `click at (${x},${z}) did not select any unit`)
+    assert.deepEqual([selected.x, selected.z, selected.kind], [x, z, kind], 'raycast chose the wrong cell or kind')
+    return selected
+  }
+
+  async function verifyDeck(label, log = false) {
+    const report = await page.evaluate(() => {
+      const { floor, cells, corners } = window.__tideBuildProbe()
+      const visible = ({ x, y }) => x >= 0 && y >= 0 && x < innerWidth && y < innerHeight
+      const control = document.querySelector('[data-id=confirm]')
+      const r = control?.getBoundingClientRect()
+      // Check the real projected deck polygon, not just viewport-scaled
+      // copies of historical click coordinates. SAT certifies that the
+      // entire clickable confirmation rect misses the whole deck polygon.
+      const center = corners.reduce((p, q) => ({ x: p.x + q.x / corners.length, y: p.y + q.y / corners.length }), { x: 0, y: 0 })
+      const deck = [...corners].sort((a, b) => Math.atan2(a.y - center.y, a.x - center.x) -
+        Math.atan2(b.y - center.y, b.x - center.x))
+      const separated = (a, b) =>
+        [...a, ...b].some((p, i) => {
+          const q = i < a.length ? a[(i + 1) % a.length] : b[(i + 1 - a.length) % b.length]
+          const normal = { x: p.y - q.y, y: q.x - p.x }
+          const along = set => set.map(v => v.x * normal.x + v.y * normal.y)
+          const [u, v] = [along(a), along(b)]
+          return Math.max(...u) <= Math.min(...v) || Math.max(...v) <= Math.min(...u)
+        })
+      const overlaps = r && !separated(deck, [
+        { x: r.left, y: r.top }, { x: r.right, y: r.top },
+        { x: r.right, y: r.bottom }, { x: r.left, y: r.bottom },
+      ])
+      const failures = cells.flatMap(p => {
+        const el = document.elementFromPoint(p.x, p.y)
+        return visible(p) && el?.tagName === 'CANVAS' ? [] : [{ ...p, intercept: el?.closest('button')?.dataset.id ?? el?.tagName }]
+      })
+      return { floor, count: cells.length, unique: new Set(cells.map(p => `${p.cellX},${p.cellZ}`)).size,
+        corners, cornersVisible: corners.every(visible), failures, overlaps: Boolean(overlaps),
+        confirm: r ? { width: r.width, height: r.height } : null }
+    })
+    assert.equal(report.floor, 'deck')
+    assert.deepEqual([report.count, report.unique, report.corners.length, report.cornersVisible], [70, 70, 4, true], label)
+    assert.deepEqual(report.failures, [], `${label}: UI intercepts projected deck cells`)
+    assert(!report.overlaps, `${label}: confirmation button intersects the projected deck polygon`)
+    if (touch && report.confirm) assert(report.confirm.width >= 44 && report.confirm.height >= 44, `${label}: undersized confirm`)
+    if (log) console.log(`${tag} ${label}: 70/70 projected deck cells on canvas; 4/4 corners visible, confirm clear`)
   }
   const box = async (node, min = 0) => {
     const r = await node.boundingBox()
@@ -258,6 +380,7 @@ async function exercise(width, height, route) {
     await act('sounder')
     if (image) {
       await layout()
+      await verifyDeck('menu')
       await snapshot('04-menu')
     }
     if (prelim) {
@@ -266,10 +389,23 @@ async function exercise(width, height, route) {
       assert.equal(await control('confirm').count(), 0)
       await checkStock(80, inventories.electronics, 1)
       await pickCell(5, 3)
+      await selection(5, 3, 'sounder')
       assert.match(await hint(), /可建造/)
+      await verifyDeck('central-preview', true)
+      await snapshot('05-placement-preview-central')
+      await pickCell(9, 4)
+      await selection(9, 4, 'sounder')
+      await verifyDeck('edge-preview-before-cancel', true)
       await act('cancel')
       assert.equal(await control('confirm').count(), 0)
       await checkStock(80, inventories.electronics, 1)
+      assert(!(await probe()).units.some(u => u.kind === 'sounder'), 'cancel must not occupy either previewed cell')
+      await act('sounder')
+      await pickCell(9, 4)
+      await selection(9, 4, 'sounder')
+      await verifyDeck('direct-edge-preview', true)
+      await snapshot('05b-edge-preview')
+      await act('cancel')
       await act('sounder')
       await pickCell(5, 3)
       await act('section')
@@ -280,8 +416,16 @@ async function exercise(width, height, route) {
       await act('sounder')
     }
     await pickCell(5, 3)
+    await selection(5, 3, 'sounder')
+    await pickCell(9, 4)
+    await selection(9, 4, 'sounder')
     assert.match(await hint(), /测深仪\s*1\s*×\s*1.*可建造/)
-    if (image) await snapshot('05-placement-preview')
+    await checkStock(80, inventories.electronics, await levelNow())
+    assert(!(await probe()).units.some(u => u.kind === 'sounder'), 'retargeting is not a construction transaction')
+    if (image) {
+      await verifyDeck('retargeted-preview', true)
+      await snapshot('05c-retargeted-to-edge')
+    }
     const confirm = control('confirm')
     if (touch) await box(confirm, 44)
     const first = await confirm.elementHandle()
@@ -290,13 +434,17 @@ async function exercise(width, height, route) {
     await first.evaluate(node => node.click())
     assert.match(await hint(), /已建造测深仪/)
     assert.equal(await control('confirm').count(), 0)
+    const placed = (await probe()).units.filter(u => u.kind === 'sounder')
+    assert.deepEqual(placed.map(u => [u.floor, u.x, u.z]), [['deck', 9, 4]], 'sounder must be built only at new edge cell')
     if (image) await snapshot('06-constructed-model')
   }
 
   async function dismantle() {
     await act('remove')
-    await pickCell(5, 3)
+    await pickCell(9, 4)
+    await selection(9, 4, 'sounder')
     assert.match(await hint(), /拆除测深仪/)
+    await verifyDeck('edge-remove-preview', true)
     await layout()
     if (touch) await box(control('confirm'), 44)
     await snapshot('07-dismantle-confirmation')
@@ -307,12 +455,86 @@ async function exercise(width, height, route) {
     assert.match(await hint(), /已拆除测深仪.*6\s*钢材.*1\s*电子元件/)
     await unknown()
     await snapshot('08-refund-depth-unknown')
-    await pickCell(5, 3)
+    await pickCell(9, 4)
     assert.match(await hint(), /没有建筑/)
     assert.equal(await control('confirm').count(), 0)
+    assert(!(await probe()).units.some(u => u.kind === 'sounder'), 'dismantling must release the edge cell')
+  }
+
+  async function resizedRaycast() {
+    await act('deck')
+    await act('plant')
+    const pointBefore = await projectedCell(9, 4)
+    await page.setViewportSize({ width: width + 32, height: height + 16 })
+    await page.waitForFunction(before => {
+      const p = window.__tideBuildProbe().cells.find(v => v.cellX === 9 && v.cellZ === 4)
+      return p && Math.hypot(p.x - before.x, p.y - before.y) > 1
+    }, pointBefore)
+    await verifyDeck('resized floor', true)
+    await pickCell(9, 4)
+    await selection(9, 4, 'plant')
+    await act('cancel')
+    await act('plant')
+    const pointResized = await projectedCell(9, 4)
+    await page.setViewportSize({ width, height })
+    await page.waitForFunction(before => {
+      const p = window.__tideBuildProbe().cells.find(v => v.cellX === 9 && v.cellZ === 4)
+      return p && Math.hypot(p.x - before.x, p.y - before.y) > 1
+    }, pointResized)
+    await pickCell(9, 4)
+    await selection(9, 4, 'plant')
+    await act('cancel')
+    await checkStock(80, inventories.none, 1)
+    console.log(`${tag} resizing and switching tools preserve the true camera/raycast alignment`)
+  }
+
+  async function reproduceBaseline() {
+    await page.goto(pathToFileURL(baseline).href)
+    await startDive('city')
+    await shallowPickup()
+    await bank(inventories.electronics)
+    await checkStock(80, inventories.electronics, 1)
+    await act('deck')
+    await act('sounder')
+    // Replay the historical pixel coordinates solely for this reproduction.
+    await pickCell(5, 3)
+    assert.match(await hint(), /可建造/)
+    await snapshot('before-central-preview')
+    const next = originalDeckPoint(9, 4)
+    const hit = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('button')?.dataset.id,
+      next)
+    const confirm = await box(control('confirm'))
+    await page.touchscreen.tap(next.x, next.y)
+    await checkStock(74, inventories.none, 1)
+    assert.equal(hit, 'confirm', 'old geometry needs to demonstrate actual accidental confirmation')
+    assert.match(await hint(), /已建造测深仪/)
+    await snapshot('after-accidental-construction')
+    await act('remove')
+    await pickCell(5, 3)
+    assert.match(await hint(), /拆除测深仪/, 'old build was placed at the previously selected central cell')
+    await act('confirm')
+    await checkStock(80, inventories.electronics, 1)
+    await act('sounder')
+    await pickCell(9, 4)
+    assert.match(await hint(), /可建造/)
+    const directHit = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('button')?.dataset.id,
+      next)
+    assert.equal(directHit, 'confirm', 'confirmation also obstructs a direct edge preview on the baseline')
+    await snapshot('direct-edge-preview-obstructed')
+    console.log(JSON.stringify({ baseline: '670133b', viewport: [width, height], central: originalDeckPoint(5, 3),
+      edge: next, interceptedBy: hit, directPreviewInterceptedBy: directHit, confirmRect: confirm,
+      before: [80, 1], after: [74, 0], actualCell: [5, 3] }))
   }
 
   try {
+    if (route === 'baseline') {
+      await reproduceBaseline()
+      return
+    }
+    const game = pathToFileURL('index.html')
+    game.searchParams.set('tide-build-probe', '1')
+    await page.goto(game.href)
+    await page.waitForFunction(() => typeof window.__tideBuildProbe === 'function')
     if (recordingDirectory) {
       await mkdir(recordingDirectory, { recursive: true })
       let busy = false, frameNumber = 0
@@ -331,6 +553,7 @@ async function exercise(width, height, route) {
     await unknown()
     if (route === 'A-C') {
       await snapshot('01-base-water-depth-unknown')
+      await resizedRaycast()
       await act('deck')
       await layout()
       await act('sounder')
@@ -456,6 +679,7 @@ async function exercise(width, height, route) {
     }
     assert.deepEqual(errors, [], 'offline browser errors')
   } catch (cause) {
+    await snapshot('failure-state').catch(() => {})
     throw new Error(`${tag}: ${cause.message}`, { cause })
   } finally {
     clearInterval(captureTimer)
@@ -465,8 +689,9 @@ async function exercise(width, height, route) {
 }
 
 for (const [width, height] of sizes) {
-  if (process.env.TIDE_SOUNDER_VIEWPORT && process.env.TIDE_SOUNDER_VIEWPORT !== `${width}x${height}`) continue
-  for (const route of width === 1280 ? ['A-C', 'B', 'D'] : ['A-C']) {
+  if (requestedSizes && !requestedSizes.includes(`${width}x${height}`)) continue
+  const routes = baseline ? (height === 280 || height === 320 ? ['baseline'] : []) : ['A-C', 'B', 'D']
+  for (const route of routes) {
     if (process.env.TIDE_SOUNDER_ROUTE && process.env.TIDE_SOUNDER_ROUTE !== route) continue
     await exercise(width, height, route)
   }
