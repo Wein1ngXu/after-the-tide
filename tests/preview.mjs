@@ -1,21 +1,15 @@
 import { chromium } from 'playwright-core'
 import { mkdir } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
-export async function preview(width = 1280, height = 800, hasTouch = false, { headless = true, nativeLifecycle = false } = {}) {
+export async function preview(width = 1280, height = 800, hasTouch = false, { headless = true } = {}) {
   const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE
   const browser = await chromium.launch({
     ...(executablePath ? { executablePath } : { channel: 'chrome' }),
     headless,
-    ...(nativeLifecycle && { ignoreDefaultArgs: [
-      '--disable-backgrounding-occluded-windows',
-      '--disable-renderer-backgrounding',
-      '--disable-background-timer-throttling',
-    ] }),
     args: ['--enable-unsafe-swiftshader'],
   })
   const contextOptions = { viewport: { width, height }, hasTouch }
-  const page = nativeLifecycle ? await (await browser.newContext(contextOptions)).newPage()
-    : await browser.newPage(contextOptions)
+  const page = await browser.newPage(contextOptions)
   const errors = []
   page.on('pageerror', (e) => {
     console.error(e)
