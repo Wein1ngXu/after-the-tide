@@ -247,9 +247,97 @@ for (const [width, height] of viewports) {
     if (capture) await snapshot(capture)
   }
 
+  async function verifyLowOxygenSurfaceFrame() {
+    // Use the full-precision rendered diver only near the surface, where the
+    // camera is unshifted. The one-decimal depth label can show 0.2 above
+    // the actual refill boundary. MutationObserver samples the committed HUD
+    // in the very same frame, rather than waiting until the guide is correct.
+    const surface = await holdSwim(['up'], () => page.evaluate(() => new Promise((resolve) => {
+      const meters = document.querySelector('#meters')
+      const tank = document.querySelector('.hud progress')
+      const guide = document.querySelector('#guide')
+      const warning = document.querySelector('#low-oxygen')
+      const sample = () => ({
+        depth: parseFloat(document.body.style.getPropertyValue('--diverY')) * 36 / 100 - 6,
+        oxygen: tank.value,
+        guide: guide.textContent,
+        warning: !warning.hidden,
+        warningText: warning.textContent,
+      })
+      let prior = sample()
+      const timer = setTimeout(() => {
+        observer.disconnect()
+        resolve(null)
+      }, 12_000)
+      const observer = new MutationObserver(() => {
+        const current = sample()
+        if (current.depth <= 0.2 + 1e-7) {
+          const first = { ...current, tank: tank.max, prior }
+          observer.disconnect()
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+              clearTimeout(timer)
+              resolve({ first, second: sample() })
+            })
+          })
+          return
+        }
+        prior = current
+      })
+      observer.observe(meters, { childList: true, subtree: true, characterData: true })
+      observer.observe(tank, { attributes: true, attributeFilter: ['value'] })
+    })))
+    assert(surface, 'did not reach the surface on the real low-oxygen ascent')
+    const { first, second } = surface
+    assert(first.prior.depth > 0.2 && first.depth <= 0.2 + 1e-7, 'measure the first surface frame')
+    assert(first.oxygen > 0 && first.oxygen < first.tank * 0.25, 'first surface frame must still be low oxygen')
+    assert.match(first.prior.guide, /低氧警告/)
+    assert.match(first.guide, /海面补氧中/)
+    if (first.warning) assert.doesNotMatch(first.warningText, /上浮/, 'surface HUD cannot instruct the player to ascend again')
+    assert(second.oxygen > first.oxygen, 'real replenishment must begin on the surface')
+    // Redive immediately before the tank leaves the low-oxygen range. Read
+    // the condition before releasing the input, not after another round trip.
+    const redive = await swim(['down'], () => {
+      const tank = document.querySelector('.hud progress')
+      if (Number(document.querySelector('#meters')?.textContent) < 0.8) return false
+      return {
+        fraction: tank.value / tank.max,
+        guide: document.querySelector('#guide')?.textContent,
+        warning: !document.querySelector('#low-oxygen').hidden,
+      }
+    })
+    const under = await redive.jsonValue()
+    assert(under.fraction < 0.25, 'redive must exercise the low-oxygen branch')
+    assert.match(under.guide, /低氧警告/)
+    assert(under.warning)
+    console.log(`${tag}: first surface frame at ${first.depth.toFixed(3)} m used refill at ${(100 * first.oxygen / first.tank).toFixed(1)}% oxygen; refill rose to ${(100 * second.oxygen / first.tank).toFixed(1)}%; low-oxygen warning restored on redive at ${(100 * under.fraction).toFixed(1)}%`)
+  }
+
   async function reachCabinet() {
-    await swim(['down'], () => Boolean(document.querySelector('button[data-id=inspect-cache]:enabled')))
-    assert(await zone('industry').isVisible())
+    // Use the real dive controls and verify range after releasing. A loaded
+    // WebGL frame may carry the diver past the first enabled sample before
+    // the touch-end reaches the browser, in either direction.
+    const half = Math.max(width / height * 18, 19)
+    let last
+    for (let attempt = 0; attempt < 10; attempt++) {
+      assert(await zone('industry').isVisible(), 'cannot approach cabinet outside industrial dive')
+      const current = await diveState()
+      const x = (parseFloat(current.x) / 50 - 1) * half
+      last = { x, depth: current.depth }
+      if (Math.abs(x + 8) > 1.1) {
+        const sign = x < -8 ? 1 : -1
+        await swim([sign > 0 ? 'right' : 'left'], ({ half, sign }) => {
+          const projected = parseFloat(document.body.style.getPropertyValue('--diverX'))
+          return ((projected / 50 - 1) * half + 8) * sign >= -0.5
+        }, { half, sign })
+      } else if (Math.abs(current.depth - 35) > 1.1) {
+        const goingDown = current.depth < 35
+        await atDepth(goingDown ? 34.5 : 35.5, goingDown ? 'down' : 'up')
+      } else if (await control('inspect-cache').isEnabled({ timeout: 1500 })) {
+        return
+      }
+    }
+    assert.fail(`cabinet not actionable at rest: ${JSON.stringify(last)}`)
   }
 
   async function collectCabinet(repeat) {
@@ -301,7 +389,7 @@ for (const [width, height] of viewports) {
     if (capture) await snapshot('05-industry-high-pressure')
     await page.waitForFunction(() => document.querySelector('.hud progress')?.value <= 61,
       null, { polling: 'raf', timeout: 12000 })
-    await atDepth(35.1, 'up')
+    await reachCabinet()
     await act('inspect-cache')
     await dialog.locator('button[value=take]').waitFor({ timeout: 4000 })
     await page.locator('#low-oxygen:visible').waitFor({ timeout: 8000 })
@@ -401,10 +489,15 @@ for (const [width, height] of viewports) {
     await page.waitForFunction(() => document.querySelector('.hud progress')?.value >= 112,
       null, { timeout: 12000 })
     const deep = await lowOxygenModal(true)
+    await page.waitForFunction(() => {
+      const tank = document.querySelector('.hud progress')
+      return tank.value / tank.max <= 0.19
+    }, null, { timeout: 8000 })
     await activate(dialog.locator('button[value=cancel]'))
     await dialog.waitFor({ state: 'hidden' })
     await atDepth(29.5, 'up')
     assert.equal(await page.locator('#risk-multiplier').innerText(), '×1')
+    await verifyLowOxygenSurfaceFrame()
     await surfaceWithRecovery('05c-surface-recovery')
     assert(await zone('industry').isVisible())
     await page.waitForFunction(() => document.querySelector('.hud progress')?.value >= 112,

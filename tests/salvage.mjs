@@ -104,7 +104,7 @@ for (const [width, height, touch] of viewports) {
   const label = `salvage-${width}x${height}`
   const { browser, page, errors, shot } = await preview(width, height, touch)
   const control = (id) => page.locator(`[data-id="${id}"]`)
-  const activate = (locator) => touch ? locator.tap({ timeout: 4000 }) : locator.click({ timeout: 4000 })
+  const activate = (locator) => touch ? locator.tap({ timeout: 10000 }) : locator.click({ timeout: 10000 })
   const action = (id) => activate(control(id))
   const allPickups = page.locator('.salvage-pickup')
   const dialog = page.locator('dialog')
@@ -113,6 +113,18 @@ for (const [width, height, touch] of viewports) {
   const current = page.locator('[aria-current=location]')
   const holdPeek = touch ? touchscreenPeek(page) : desktopPeek(page)
   const carry = {}
+
+  async function startCityDive() {
+    // Real elapsed time still advances the base while capturing screenshots.
+    // This pump-station regression must depart from A, not whichever leg is active.
+    if (!captureBefore) await page.waitForFunction(() => {
+      const panel = document.querySelector('.drift-status[data-region="city"]')
+      const remaining = Number(panel?.querySelector('.drift-course')?.textContent.match(/(\d+) 秒后/)?.[1])
+      return remaining >= 6
+    }, null, { timeout: 55000 })
+    await action('dive')
+    if (!captureBefore) assert.equal(await page.locator('body').getAttribute('data-region'), 'city')
+  }
 
   async function checkLedger(kind, expected) {
     const ledger = page.locator(`.salvage-ledger[data-ledger="${kind}"]`)
@@ -240,7 +252,7 @@ for (const [width, height, touch] of viewports) {
     await checkLedger('stock', {})
     assert.equal(await page.locator('.stock b').innerText(), '80')
     await inspectLayout(page, 'base', 'base-empty', shot, label)
-    await action('dive')
+    await startCityDive()
     await checkLedger('carried', {})
     await inspectLayout(page, 'city', 'city-empty', shot, label)
     await reachGate()
@@ -310,7 +322,7 @@ for (const [width, height, touch] of viewports) {
     if (!captureBefore) await shot(`${label}-deposited`)
 
     if (captureLayout) continue
-    await action('dive')
+    await startCityDive()
     await checkLedger('carried', {})
     await reachGate()
     await transit('enter', 0)
