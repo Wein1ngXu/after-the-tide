@@ -9,11 +9,11 @@ const viewports = [
   { width: 568, height: 320, build: true },
   { width: 640, height: 280, build: true },
 ]
-const cargoPoint = (width, height) => ({
-  // Keep the established 844×390 deck board position as the scaled ordinate.
-  x: width / 2 + (28 * height) / 390,
-  y: height / 2 - (5 * height) / 390,
-})
+async function tapCargoCell(page) {
+  const { x, y } = await page.evaluate(() =>
+    window.__tideBuildProbe().cells.find(c => c.cellX === 5 && c.cellZ === 3))
+  await page.touchscreen.tap(x, y)
+}
 
 async function reachGate(page) {
   const cdp = await page.context().newCDPSession(page)
@@ -73,14 +73,14 @@ for (const { width, height, build, partial, stress } of viewports) {
   const enter = page.locator('[data-id=enter]')
   const depth = () => page.locator('#meters').innerText()
   const oxygen = () => page.locator('#oxygen').innerText().then(Number)
-  const deck = cargoPoint(width, height)
   try {
     if (build && !baseline) {
+      await page.goto(page.url() + '?tide-build-probe')
       assert.equal(await stock(), '80')
       if (stress) await shot('phone')
       await tap('deck')
       await tap('cargo')
-      await page.touchscreen.tap(deck.x, deck.y)
+      await tapCargoCell(page)
       await tap('rotate')
       if (stress) await shot('phone-build')
       await tap('confirm')
@@ -162,7 +162,7 @@ for (const { width, height, build, partial, stress } of viewports) {
       assert.equal(await stock(), '74')
       await tap('deck')
       await tap('remove')
-      await page.touchscreen.tap(deck.x, deck.y)
+      await tapCargoCell(page)
       await tap('confirm')
       assert.equal(await stock(), '80')
     }
