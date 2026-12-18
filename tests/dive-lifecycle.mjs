@@ -10,7 +10,7 @@ if (nativeMode && process.env.TIDE_NATIVE_CHROME) {
 const desktop = process.platform === 'win32' || process.platform === 'darwin' ||
   Boolean(process.env.DISPLAY || process.env.WAYLAND_DISPLAY)
 const headless = !nativeMode || !desktop
-const { browser, page, click, errors } = await preview(1280, 800, false, { headless })
+const { browser, page, click, errors } = await preview(1280, 800, false, { headless, nativeLifecycle: nativeMode })
 const pauseMs = 1750
 const resumeFrames = 4
 
@@ -204,11 +204,28 @@ try {
       await enterRoom('enter', 0)
     }
 
-    const [companion] = await Promise.all([
-      page.waitForEvent('popup', { timeout: 5000 }),
-      page.evaluate(() => { window.open('about:blank', '_blank') }),
-    ])
-    await page.bringToFront()
+    // Same browser context / real sibling tab, separate from simulation mode's
+    // fresh process and profile. Use browser-level activation rather than popup
+    // focus heuristics (a popup can live in another visible window).
+    const companion = await page.context().newPage()
+    await companion.goto('about:blank')
+    const browserCdp = await browser.newBrowserCDPSession()
+    async function targetId(tab) {
+      const session = await tab.context().newCDPSession(tab)
+      try {
+        const { targetInfo } = await session.send('Target.getTargetInfo')
+        return targetInfo.targetId
+      } finally {
+        await session.detach()
+      }
+    }
+    const gameId = await targetId(page)
+    const companionId = await targetId(companion)
+    assert.notEqual(gameId, companionId)
+    const activate = (targetId) => browserCdp.send('Target.activateTarget', { targetId })
+    await activate(gameId)
+    await page.waitForFunction(() => document.visibilityState === 'visible')
+    console.log(`Native Chromium request: ${browser.version()}; mode=${headless ? 'headless' : 'headed'}; distinct CDP game and sibling tabs`)
 
     async function freezeDive(region, target, maxRate, expectedCargo) {
       await page.waitForFunction((target) => Number(document.querySelector('#meters')?.textContent) === target, target)
@@ -226,20 +243,36 @@ try {
       let frozen = false
       await page.keyboard.down('d')
       try {
-        await companion.bringToFront()
-        await page.waitForFunction(() => window.diveLifecycleProbe.native.hidden?.visibility === 'hidden',
-          null, { polling: 50, timeout: 1200 }).catch(() => {})
-        const hidden = await page.evaluate(() => window.diveLifecycleProbe.native)
-        assert.equal(hidden.hidden?.visibility, 'hidden',
-          `${region}: no trusted hidden transition; native events: ${hidden.events.join(' → ') || '(none)'}`)
+        await cdp.send('Page.enable')
+        await activate(companionId)
+        // CDP itself can perform WasHidden before freezing. Do not require a
+        // pre-freeze hidden event from tab activation; that deadlocks the test
+        // on Chrome configurations which only hide at SetWebLifecycleState.
+        // The game still must receive a trustworthy hidden event before freeze.
         await cdp.send('Page.setWebLifecycleState', { state: 'frozen' })
         frozen = true
         const frozenAt = performance.now()
-        await delay(10_050)
+        // Inspector evaluation normally still works when renderer work is
+        // frozen. If it replies, fail immediately on silent CDP no-ops so
+        // real-time oxygen drain cannot prevent the second region diagnostic.
+        // If the renderer does not answer while frozen, keep the full hold and
+        // require all trusted event samples after resumption.
+        await delay(350)
+        const inspectorSample = await Promise.race([
+          cdp.send('Runtime.evaluate', {
+            expression: 'JSON.stringify(window.diveLifecycleProbe.native.events)',
+            returnByValue: true,
+          }).then(({ result }) => result.value).catch(() => undefined),
+          delay(450).then(() => undefined),
+        ])
+        if (typeof inspectorSample === 'string' && JSON.parse(inspectorSample).length === 0) {
+          throw new Error(`${region}: CDP freeze acknowledged but native events: (none)`)
+        }
+        await delay(Math.max(0, 10_050 - (performance.now() - frozenAt)))
         assert(performance.now() - frozenAt >= 10_000)
         await cdp.send('Page.setWebLifecycleState', { state: 'active' })
         frozen = false
-        await page.bringToFront()
+        await activate(gameId)
         await page.waitForFunction((count) => window.diveLifecycleProbe.native.frames?.length >= count,
           resumeFrames, { polling: 40, timeout: 5000 }).catch(() => {})
         const native = await page.evaluate(() => window.diveLifecycleProbe.native)
@@ -248,6 +281,7 @@ try {
           `${region}: incomplete trusted Chromium events: ${events}`)
         const order = ['hidden', 'freeze', 'resumeEvent', 'visible'].map((name) => native.events.indexOf(name))
         assert(order.every((index, i) => !i || index > order[i - 1]), `${region}: unexpected event order: ${events}`)
+        assert.equal(native.hidden.visibility, 'hidden')
         assert.equal(native.freeze.visibility, 'hidden')
         assert.equal(native.visible.visibility, 'visible')
         assert(native.resumeEvent.at - native.freeze.at >= 10_000,
@@ -269,7 +303,7 @@ try {
         console.log(`Native Chromium ${region}: trusted ${events}; ${Math.round(native.resumeEvent.at - native.freeze.at)} ms at ${target} m, position/oxygen/cargo unchanged`)
       } finally {
         if (frozen) await cdp.send('Page.setWebLifecycleState', { state: 'active' })
-        await page.bringToFront()
+        await activate(gameId)
         await page.keyboard.up('d')
         await cdp.detach()
       }
@@ -353,6 +387,7 @@ try {
       }
       console.log('Native Chromium both regions: prior exploration and collected items preserved after normal controls resumed')
     } finally {
+      await browserCdp.detach()
       await companion.close()
     }
   } else {

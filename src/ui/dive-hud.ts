@@ -1,4 +1,5 @@
 import type { Dive } from '../core/explore.ts'
+import { inSurfaceBand } from '../core/dive-risk.ts'
 import { depthPercent, viewShift } from '../view/dive-projection.ts'
 
 const lowOxygen = (d: Dive) => d.oxygen / d.oxygenCapacity < 0.25
@@ -9,7 +10,8 @@ export function paintDialogOxygen(dialog: HTMLDialogElement, d: Dive) {
   if (!warning) return
   const low = lowOxygen(d)
   warning.hidden = !low
-  const message = low ? `氧气仅剩 ${Math.ceil(100 * d.oxygen / d.oxygenCapacity)}% · 关闭窗口后立即上浮补氧` : ''
+  const message = !low ? ''
+    : `氧气仅剩 ${Math.ceil(100 * d.oxygen / d.oxygenCapacity)}% · ${inSurfaceBand(d.depth) ? '海面补氧中' : '关闭窗口后立即上浮补氧'}`
   if (warning.textContent !== message) warning.textContent = message
 }
 
@@ -38,7 +40,10 @@ export function paintDiveHUD(root: HTMLElement, d: Dive) {
   label(root, '#meters', d.depth.toFixed(1))
   label(root, '#oxygen', String(Math.ceil(100 * d.oxygen / d.oxygenCapacity)))
   label(root, '#zone', d.zone)
-  root.querySelector<HTMLElement>('#low-oxygen')!.hidden = !lowOxygen(d)
+  const surface = inSurfaceBand(d.depth)
+  const low = lowOxygen(d)
+  root.querySelector<HTMLElement>('#low-oxygen')!.hidden = !low
+  if (low) label(root, '#low-oxygen', surface ? '低氧 · 海面补氧中' : '低氧 · 立即上浮')
   label(root, '#risk-status', riskLabels[level])
   label(root, '#risk-multiplier', `×${multiplier}`)
   root.querySelector('progress')!.value = d.oxygen
@@ -77,9 +82,9 @@ export function paintDiveHUD(root: HTMLElement, d: Dive) {
     label(root, '[data-id=inspect-cache]', d.near ? '调查配电柜  ·  E' : `沉没配电柜  ·  ${d.distance.toFixed(1)} m`)
   }
   label(root, '#guide',
-    lowOxygen(d) ? oxygenWarning
+    surface ? '海面补氧中'
+      : low ? oxygenWarning
       : d.depth >= d.maxDepth ? '已达潜深极限，向上浮潜'
-      : d.depth <= 0.2 ? '海面补氧中'
       : d.near ? site?.kind === 'interior' ? '点击入口或按 E 进入' : '点击配电柜或按 E 调查'
       : site?.kind === 'interior' ? `方向键 / WASD　·　游向橙色入口（深度 ${site.depth} m）`
       : '方向键 / WASD　·　靠近后才可调查遗迹')

@@ -20,6 +20,7 @@ export function depthRisk(depth: number, safeDepth: number): DepthRisk {
 }
 
 export const surfaceDepth = 0.2
+export const inSurfaceBand = (depth: number): boolean => depth <= surfaceDepth
 const surfaceRefill = 16
 const baseConsumption = (depth: number) => 0.65 + 0.043 * depth
 
@@ -71,7 +72,7 @@ export function integrateDiveOxygen({
     const duration = end - start
     if (!duration) continue
     const midpoint = depthAt((start + end) / 2)
-    if (midpoint <= surfaceDepth) {
+    if (inSurfaceBand(midpoint)) {
       oxygen = Math.min(oxygenCapacity, oxygen + surfaceRefill * duration)
       continue
     }
