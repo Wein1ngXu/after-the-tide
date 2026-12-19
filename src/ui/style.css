@@ -404,3 +404,80 @@ dialog h3 {
     bottom: 10px;
   }
 }
+
+/* Keep the view switcher in its own column, not over the inventory or dive action. */
+.base-header {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
+  gap: 8px;
+}
+.base-header nav {
+  position: static;
+  transform: none;
+  justify-self: center;
+}
+@media (max-width: 740px) {
+  .base-header .stock { font-size: 12px; }
+  .base-header nav button { padding-inline: 7px; }
+  .base-header nav svg { width: 16px; }
+  .base-header .actions { gap: 5px; }
+}
+@media (max-width: 470px) {
+  .base-header { grid-template-columns: minmax(0, 1fr) max-content; }
+  .base-header nav { grid-row: 2; grid-column: 1 / -1; justify-self: start; }
+}
+
+/* The instrument's two resources are visible even on the smallest shelf. */
+.shelf .sounder-cost { display: flex; gap: 3px; white-space: nowrap; }
+.sounder-cost > span { display: inline-flex; align-items: center; gap: 2px; color: #9fe9d5; }
+.shelf button[data-id='sounder'] { min-width: 56px; }
+.hint[data-sounder-action='yes'] button { min-height: 44px; min-width: 44px; }
+.hint[data-sounder-action='yes'] { max-width: calc(100vw - 24px); white-space: normal; }
+@media (max-width: 740px) {
+  .shelf button[data-id='sounder'] > svg { height: 24px; }
+  .shelf .sounder-cost { font-size: 10px; gap: 2px; }
+  .shelf .sounder-cost svg { width: 11px; height: 11px; }
+  .shelf button[data-id='remove'] { min-width: 44px; }
+}
+
+/* Leave the narrow viewport's top-right instrument and bottom controls separate. */
+@media (max-height: 330px) and (orientation: landscape) {
+  .shelf button { height: 53px; }
+  .shelf button > svg { height: 24px; }
+  footer:has(.shelf) { gap: 2px; }
+}
+
+/* Reserve a stable construction dock before a preview exists; changing the
+   selection must not shift the deck or bring a button over the next tap. */
+.floor footer .hint {
+  min-height: 50px;
+  max-width: calc(100vw - 24px);
+}
+.floor footer .hint button {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+}
+@media (max-height: 475px) and (orientation: landscape) {
+  .floor footer .shelf button {
+    min-height: 44px;
+  }
+}
+@media (max-height: 330px) and (min-width: 540px) and (orientation: landscape) {
+  .floor footer {
+    width: calc(100% - 2 * var(--gap));
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: end;
+    justify-items: stretch;
+    gap: 8px;
+  }
+  .floor footer .shelf { grid-area: 1 / 1; }
+  .floor footer .hint {
+    grid-area: 1 / 2;
+    white-space: normal;
+    line-height: 1.2;
+  }
+}
+@media (max-height: 330px) and (min-width: 540px) and (orientation: landscape) {
+  .floor .help { top: auto; bottom: calc(var(--gap) + 64px); }
+}

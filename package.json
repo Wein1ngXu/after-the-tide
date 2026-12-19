@@ -8,7 +8,17 @@
     "test": "node --test tests/*.test.mjs",
     "smoke": "node tests/smoke.mjs",
     "touch": "node tests/touch.mjs",
-    "verify": "npm run check && npm test && npm run build && npm run smoke && npm run touch"
+    "capture:pump-baseline": "node tests/touch.mjs --capture-baseline",
+    "verify": "npm run check && npm test && npm run build && npm run dive:lifecycle && npm run smoke && npm run construction && npm run touch && npm run keyboard && npm run salvage && npm run salvage:oxygen && npm run equipment && npm run regions && npm run sounder && npm run deep-gear",
+    "salvage": "node tests/salvage.mjs",
+    "salvage:oxygen": "node tests/salvage-oxygen.mjs",
+    "equipment": "node tests/equipment.mjs",
+    "keyboard": "node tests/keyboard.mjs",
+    "dive:lifecycle": "node tests/dive-lifecycle.mjs",
+    "regions": "node tests/regions.mjs",
+    "sounder": "node tests/sounder.mjs",
+    "deep-gear": "node tests/sounder.mjs --deep-gear",
+    "construction": "node tests/construction.mjs"
   },
   "dependencies": {
     "three": "0.180.0"

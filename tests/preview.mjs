@@ -1,9 +1,15 @@
 import { chromium } from 'playwright-core'
 import { mkdir } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
-export async function preview(width = 1280, height = 800, hasTouch = false) {
-  const browser = await chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-swiftshader'] })
-  const page = await browser.newPage({ viewport: { width, height }, hasTouch })
+export async function preview(width = 1280, height = 800, hasTouch = false, { headless = true } = {}) {
+  const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE
+  const browser = await chromium.launch({
+    ...(executablePath ? { executablePath } : { channel: 'chrome' }),
+    headless,
+    args: ['--enable-unsafe-swiftshader'],
+  })
+  const contextOptions = { viewport: { width, height }, hasTouch }
+  const page = await browser.newPage(contextOptions)
   const errors = []
   page.on('pageerror', (e) => {
     console.error(e)
@@ -14,6 +20,10 @@ export async function preview(width = 1280, height = 800, hasTouch = false) {
       errors.push(m.text())
       console.error(m.text())
     }
+  })
+  page.on('requestfailed', (request) => errors.push(`${request.url()}: ${request.failure()?.errorText}`))
+  page.on('response', (response) => {
+    if (response.status() >= 400) errors.push(`${response.status()} ${response.url()}`)
   })
   await mkdir('.test-output', { recursive: true })
   await page.goto(pathToFileURL('index.html').href)

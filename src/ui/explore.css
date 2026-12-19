@@ -112,95 +112,145 @@ progress {
 [data-dir='down'] svg {
   transform: rotate(90deg);
 }
+/* The elevation and its DOM controls share the same fixed-size stage. */
 .inside {
-  background: radial-gradient(ellipse at 50% 55%, #175062, #091e30);
+  background: radial-gradient(ellipse at 50% 45%, #23637a, #0b283b 66%, #091c2a);
 }
 .inside canvas {
   visibility: hidden;
 }
-.plan {
+.inside header,
+.inside footer {
+  z-index: 1;
+}
+.interior-stage {
+  --section-clearance: 61px;
   position: absolute;
-  inset: 19% 15% 17%;
+  inset: var(--section-clearance) 8px;
   display: grid;
-  grid-template: 1fr 1fr / repeat(3, 1fr);
-  gap: 10px;
-  padding: 5px;
-  background: #071a2a;
-  border: 4px solid #476374;
-  box-shadow: 0 20px 60px #01132166;
+  place-items: center;
 }
-.room {
+.elevation {
   position: relative;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  align-items: center;
-  gap: 10px;
-  font-size: 18px;
-  font-weight: bold;
-  color: #597587;
-  background: #102939;
-  border: 3px solid #294354;
+  width: min(100%, 1130px, calc((100dvh - var(--section-clearance) * 2) * 1.659574));
+  aspect-ratio: 780 / 470;
+  overflow: hidden;
+  border-radius: 12px;
+  box-shadow:
+    0 0 0 1px #95deca35,
+    0 20px 85px #0217239e;
 }
-.room.lit {
-  color: #d4e7e7;
-  background-color: #284553;
-  border-color: #829ba2;
+.elevation .elevation-art {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
-.room.here {
-  color: white;
-  background-color: #22616c;
-  border-color: var(--ice);
-}
-.room.lit {
-  background-image:
-    linear-gradient(#ffffff0c 1px, transparent 1px),
-    linear-gradient(90deg, #ffffff0c 1px, transparent 1px);
-  background-size: 36px 36px;
-}
-.room.lit:before,
-.room.lit:after {
-  content: '';
+.bay-label,
+.hatch {
   position: absolute;
-  width: 22%;
-  height: 5px;
-  background: #92b8bf;
-  top: 5px;
-  left: 39%;
-}
-.room.lit:after {
-  top: auto;
-  bottom: 5px;
-}
-.room i {
-  width: 22px;
-  height: 32px;
-  background: linear-gradient(#ffb343 20%, #103041 20% 45%, #ffb343 45%);
-  border-radius: 13px;
-  border: 2px solid #fff3cd;
-  box-shadow: 0 0 24px #8cffdd7a;
-}
-.room small {
-  color: #adffef;
-  font-size: 12px;
-}
-.door {
-  position: absolute;
+  left: var(--x);
+  top: var(--y);
   transform: translate(-50%, -50%);
-  color: #112f3c;
-  background: var(--orange);
-  box-shadow: 0 0 0 5px #0e2533;
-  padding: 0 11px;
-  height: 56px;
 }
-.door.open {
-  background: var(--ice);
+.bay-label {
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: #19313eda;
+  color: #dbece5;
+  white-space: nowrap;
+  font-size: clamp(9px, 1.35vw, 15px);
+  font-weight: 700;
 }
-.door:hover:enabled {
-  background: white;
+/* Temporarily clear annotations out of the staircase traversal path. */
+.elevation[data-moving] .bay-label { visibility: hidden; }
+.bay-label[data-unknown] {
+  padding: 0 5px;
+  color: #81aaa9;
+  background: transparent;
+  font-weight: 400;
 }
-.door:active:enabled {
-  transform: translate(-50%, -48%);
+.bay-label.here {
+  background: #a0eed9;
+  color: #153939;
+  box-shadow: 0 0 0 1px #bbffea70;
+}
+.hatch {
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  color: #27363a;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+}
+.hatch .hatch-face {
+  display: grid;
+  place-items: center;
+  width: clamp(14px, 2.3vw, 30px);
+  height: clamp(19px, 2.8vw, 38px);
+  border-radius: 6px;
+  border: 1px solid #37494b;
+  background: #f5ba69;
+  box-shadow: 0 2px 8px #142d3390;
+  font-size: clamp(10px, 1.6vw, 14px);
+  pointer-events: none;
+}
+.hatch.open:enabled .hatch-face {
+  background: #92e4ce;
+}
+.hatch:disabled {
+  color: #d2ebe4;
+  opacity: 1;
+}
+.hatch:disabled .hatch-face {
+  color: #b2ccc5;
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+.hatch:hover:enabled,
+.hatch:focus-visible {
+  background: transparent;
+  outline: none;
+}
+.hatch:hover:enabled .hatch-face,
+.hatch:focus-visible .hatch-face {
+  background: #fff1c8;
+  outline: 2px solid #ffffff;
+  outline-offset: 1px;
+}
+.hatch:active:enabled {
+  transform: translate(-50%, -50%);
+}
+.hatch .hatch-face svg {
+  width: min(17px, 76%);
+  height: min(17px, 76%);
+}
+.inside .stock {
+  font-size: clamp(12px, 1.4vw, 15px);
+}
+.inside .hint button {
+  border-radius: 7px;
+  min-height: 44px;
+  min-width: 44px;
+}
+.inside .hint strong {
+  color: var(--ice);
+}
+.inside .hint {
+  white-space: nowrap;
+}
+@media (max-width: 450px) and (orientation: portrait) {
+  .hatch {
+    min-width: 34px;
+  }
+  .interior-help {
+    display: none;
+  }
 }
 @media (max-height: 540px), (max-width: 800px) {
   .hud {
@@ -224,37 +274,320 @@ progress {
     font-size: 12px;
     height: 30px;
   }
-  .plan {
-    inset: 19% 6% 17%;
-  }
-  .room {
-    font-size: 13px;
-    gap: 3px;
-  }
-  .door {
-    height: 38px;
-    padding: 0 7px;
-    font-size: 11px;
-  }
 }
 @media (orientation: portrait) {
   .city footer {
     bottom: 130px;
     left: 50%;
   }
-  .plan {
-    inset: 19% 2%;
-  }
-  .door {
-    padding: 0 5px;
-  }
-  .room {
-    font-size: 11px;
-  }
   .hud {
     top: 10%;
   }
-  .inside .hint {
-    font-size: 9px;
+}
+
+/* Stairs are a footer action, never an overlay on the moving diver. */
+.stair-control {
+  min-height: 44px;
+  padding: 0 11px;
+  color: #e3fff2;
+  background: #234b57;
+  border: 1px solid #78a99e;
+}
+.stair-status {
+  color: #a1cdca;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+}
+.peek-control {
+  color: #d0f8f4;
+  background: #234b57;
+  touch-action: none;
+  user-select: none;
+}
+.peek-control[aria-pressed='true'] { background: #408793; }
+.peek-control kbd { opacity: .8; padding-inline-start: 4px; }
+.peek-ray { opacity: 0; transition: opacity .23s ease; }
+[data-peek='0'] .peek-ray[data-port='0'],
+[data-peek='1'] .peek-ray[data-port='1'],
+[data-peek='3'] .peek-ray[data-port='3'] { opacity: 1; }
+.elevation .peek-ray[data-peek-muted] {
+  opacity: 0;
+  visibility: hidden;
+  transition: none;
+}
+.discovering .room-reveal { animation: discover .61s ease-out both; }
+@keyframes discover { from { opacity: 0; } to { opacity: 1; } }
+.water-bubbles { animation: water-drift 8s ease-in-out infinite alternate; }
+.water-dust { animation: water-drift 12s ease-in-out infinite alternate-reverse; }
+@keyframes water-drift { to { transform: translate(4px,-12px); } }
+@media (max-height: 475px) and (orientation: landscape) {
+  .interior-stage { --section-clearance: 38px; }
+  .inside header { top: 4px; }
+  .inside footer { bottom: 1px; }
+  .inside .hint { gap: 7px; padding: 0 6px; }
+  .inside .hint button { font-size: 11px; }
+  .inside .elevation { border-radius: 4px; }
+  .inside .stock { padding-block: 3px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .peek-ray, .discovering .room-reveal, .water-bubbles, .water-dust {
+    animation: none; transition: none;
+  }
+}
+
+/* Resource ledgers display state, never intercept construction or dive controls. */
+.salvage-ledger {
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border: 1px solid #80bbb34a;
+  border-radius: 9px;
+  color: #d2e8e2;
+  background: #0c2b3ce8;
+  white-space: nowrap;
+  font-size: clamp(10px, 1.2vw, 13px);
+}
+.salvage-ledger strong { color: #9ee8d5; }
+.salvage-ledger b { color: #ffd592; }
+.salvage-return {
+  padding-inline-start: 7px;
+  border-inline-start: 1px solid #89b8aa60;
+  color: #b8e6d9;
+}
+.salvage-return[data-return='oxygen'] { color: #ffd592; }
+.salvage-ledger .empty-ledger { opacity: .68; }
+.salvage-ledger[data-ledger='stock'] {
+  position: absolute;
+  right: var(--gap);
+  top: max(62px, calc(var(--gap) + 55px));
+}
+/* City carrying and return share the header row. Keep the depth ruler clear. */
+.dive-header .salvage-ledger { margin-inline: auto; }
+.dive-header button.stock { font-size: inherit; flex-shrink: 0; }
+.inside header .salvage-ledger {
+  margin-inline: auto;
+}
+.salvage-pickup {
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  min-height: 0;
+  border-radius: 6px;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.salvage-pickup span {
+  width: 70%;
+  height: 63%;
+  border: 1px dashed #ffe6a5a8;
+  border-radius: 5px;
+  box-shadow: 0 0 10px #e9c36c40;
+  pointer-events: none;
+}
+.salvage-pickup:hover:enabled,
+.salvage-pickup:focus-visible { background: #f6d57d29; outline: 2px solid #ffe9a9; }
+.salvage-pickup:active:enabled { transform: translate(-50%, -50%); }
+.salvage-pickup:disabled { visibility: hidden; }
+.salvage-shortcut { background: #31554f; color: #ebfae5; }
+.salvage-shortcut:disabled { visibility: hidden; }
+dialog form { display: flex; justify-content: flex-end; gap: 10px; }
+/* Scope the touch minimum to actual pickup controls, including the primary button. */
+dialog[open] form button[value],
+.inside .hint .salvage-shortcut {
+  min-height: 44px;
+  min-width: 44px;
+  border-radius: 7px;
+}
+dialog h3 span { color: #ffd592; }
+@media (max-height: 475px) and (orientation: landscape) {
+  .salvage-pickup { width: 23px; height: 29px; }
+  .salvage-ledger { padding: 4px 7px; gap: 5px; }
+  .salvage-ledger[data-ledger='stock'] { top: 60px; }
+  .dive-header { top: 6px; }
+}
+
+@media (max-width: 470px) {
+  .dive-header { display: grid; grid-template-columns: minmax(0, 1fr) max-content; }
+  .dive-header .salvage-ledger {
+    grid-row: 2; grid-column: 1 / -1;
+    justify-self: start;
+    margin: 0;
+    flex-wrap: wrap;
+  }
+  .city .hud { top: max(94px, 21%); }
+  .salvage-ledger[data-ledger='stock'] { top: 104px; max-width: calc(100% - var(--gap) * 2); flex-wrap: wrap; }
+}
+
+.equipment-entry {
+  position: absolute;
+  top: max(65px, calc(var(--gap) + 55px));
+  left: var(--gap);
+  min-height: 44px;
+  background: #0b3348ea;
+  color: #d8eeea;
+  border: 1px solid #88c0b778;
+}
+.equipment-entry b { color: #9ce7d4; }
+.equipment-card, .return-receipt { line-height: 1.55; }
+.gear-specs, .return-items { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.gear-specs section, .return-items section {
+  display: grid;
+  gap: 2px;
+  padding: 8px;
+  background: #0d394b;
+  border-radius: 6px;
+}
+.gear-specs strong, .return-items strong { font-size: 13px; color: #b1eadb; }
+.gear-materials { margin-bottom: 0; }
+.equipment-card ul, .return-items ul { margin-block: 4px 9px; padding-inline-start: 20px; }
+.return-items [data-receipt='lost'] strong { color: #ffc188; }
+.equipment-card form, .return-receipt form { margin-top: 8px; }
+.equipment-card form button, .return-receipt form button { border-radius: 7px; }
+.equipment-card [data-id='upgrade-equipment'] { min-height: 44px; min-width: 44px; }
+.gear-missing { color: #ffc391; }
+.safety-row { color: #a4dedc; }
+.risk-row { color: var(--risk-color, #a6e6d3); }
+.hud .safety-row b, .hud .risk-row b { color: inherit; }
+.safety-tick {
+  position: absolute;
+  right: calc(2% + 49px);
+  padding: 3px 6px;
+  color: #b9f3df;
+  font: 600 11px monospace;
+  background: #103344d9;
+  border: 1px solid #a3e8ce85;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+/* Park out-of-range gear above the last real graduation, away from the guide. */
+.safety-tick[data-off-scale] { transform: translateY(calc(-100% - 5px)); }
+.city[data-risk='caution'] { --risk-color: #ffe18d; --risk-edge: #e4bc381f; }
+.city[data-risk='pressure'] { --risk-color: #ffbb7a; --risk-edge: #e9783030; }
+.city[data-risk='danger'] { --risk-color: #ff9189; --risk-edge: #e543424a; }
+.city .water::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  box-shadow: inset 0 0 clamp(28px, 9vw, 145px) var(--risk-edge, transparent);
+  pointer-events: none;
+}
+@media (max-height: 475px) and (orientation: landscape) {
+  .equipment-entry { top: 60px; left: calc(var(--gap) + 66px); font-size: 11px; padding-inline: 7px; }
+  .equipment-entry svg { width: 16px; }
+  .safety-tick { font-size: 10px; }
+  dialog:has(.equipment-card), dialog:has(.return-receipt) { padding: 12px 16px; }
+  .equipment-card p, .return-receipt p { margin-block: 6px; }
+}
+@media (max-width: 470px) {
+  .equipment-entry { top: 147px; left: calc(var(--gap) + 66px); }
+}
+
+/* Surface knowledge is deliberately limited to the route and instrument status. */
+.drift-status {
+  position: absolute;
+  top: max(124px, calc(var(--gap) + 106px));
+  right: var(--gap);
+  display: grid;
+  gap: 4px;
+  color: #e0f3ef;
+  background: #102e3be8;
+  border: 1px solid #80bbb34a;
+  border-radius: 10px;
+  padding: 8px 11px;
+  font: 12px system-ui, sans-serif;
+  line-height: 1.25;
+  pointer-events: none;
+}
+.drift-status strong { font: 700 13px system-ui, sans-serif; color: #9ee8d5; }
+.drift-sounding { margin-inline-start: 8px; color: #ffd592; }
+.drift-position, .drift-course { font-variant-numeric: tabular-nums; }
+.city[data-region='industry'] {
+  background: linear-gradient(#4098bd, #c2eff4 var(--water-cut, 16.66%),
+    #215c78 var(--water-cut, 16.66%), #12364f 56%, #061425);
+}
+.city[data-region='industry'] .water {
+  top: var(--water-cut, 16.66%);
+  background: linear-gradient(transparent, #0214288c),
+     repeating-linear-gradient(114deg, transparent 0% 7%, #8de2f00d 10%, transparent 24%);
+  border-top-color: #76b7c97a;
+}
+.city[data-region='industry'] .marker button:enabled { background: #bddccd; }
+.marker[hidden], .scale [hidden] { display: none; }
+.safety-tick[data-edge] { transform: translateY(calc(-100% - 5px)); }
+@media (max-height: 475px) and (orientation: landscape) {
+  .drift-status { top: 94px; font-size: 10px; padding: 5px 7px; gap: 2px; }
+  .drift-status strong { font-size: 11px; }
+}
+@media (max-width: 470px) {
+  .drift-status { top: 199px; font-size: 10px; padding: 5px 7px; }
+}
+
+/* The cabinet's action sits in a dock, not on the diver or cabinet geometry. */
+.marker[data-site-kind='cache'] {
+  inset: 0;
+  display: block;
+  transform: none;
+  pointer-events: none;
+}
+.marker[data-site-kind='cache'][hidden] { display: none; }
+.marker[data-site-kind='cache'] button {
+  position: absolute;
+  top: max(64px, calc(var(--gap) + 47px));
+  left: max(38%, 165px);
+  min-height: 44px;
+  pointer-events: auto;
+}
+.marker[data-site-kind='cache'] button:disabled { pointer-events: none; }
+.marker[data-site-kind='cache'] i {
+  position: absolute;
+  left: var(--gateX);
+  top: var(--gateY);
+  width: min(10vh, 60px);
+  height: min(10vh, 60px);
+  transform: translate(-50%, -50%);
+  background: transparent;
+  border: 2px dashed #aed9c497;
+  border-radius: 5px;
+  box-shadow: none;
+}
+#low-oxygen { color: #ffbb96; font-weight: 800; }
+.city:has(#low-oxygen:not([hidden])) #guide {
+  color: #ffbb96;
+  font-weight: 800;
+}
+.dialog-oxygen, .salvage-feedback {
+  padding: 6px 9px;
+  border-radius: 6px;
+  color: #ffd4be;
+  background: #58302d;
+  font-weight: 700;
+}
+@media (max-width: 470px) {
+  .marker[data-site-kind='cache'] button { top: 104px; left: auto; right: var(--gap); }
+}
+
+.drift-safe { color: #a9e5dd; font-variant-numeric: tabular-nums; }
+.drift-safe:not([hidden]) { display: block; margin-top: 4px; }
+.drift-safe[data-over-depth] { color: #ffc391; }
+
+@media (max-height: 330px) and (orientation: landscape) {
+  .drift-status { line-height: 1.12; gap: 1px; padding-block: 4px; }
+  .drift-reading { white-space: nowrap; }
+  .drift-safe:not([hidden]) { display: inline; margin-inline-start: 7px; margin-top: 0; }
+}
+
+/* The desktop carrying row can extend past the old 72px action offset. */
+@media (min-height: 476px) {
+  .marker[data-site-kind='cache'] button {
+    top: max(82px, calc(var(--gap) + 57px));
   }
 }
