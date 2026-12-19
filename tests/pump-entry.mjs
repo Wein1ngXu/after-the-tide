@@ -1,6 +1,37 @@
 import assert from 'node:assert/strict'
 import { cityGate } from '../src/core/regions.ts'
 
+export async function boundNavigationTimestamps(page) {
+  // Only a fallback after repeated real touch corrections fail under
+  // software-render stalls. Keep real frames, controls, integrator and
+  // raycasts; cap unusually long frame deltas during fine positioning.
+  // Never use this during actual oxygen exhaustion, drift or settlement.
+  await page.evaluate(() => {
+    const native = window.requestAnimationFrame
+    let active = true, previous = performance.now(), stamp = previous
+    const rebase = () => {
+      document.dispatchEvent(new Event('freeze'))
+      document.dispatchEvent(new Event('resume'))
+    }
+    window.requestAnimationFrame = callback => native.call(window, t => {
+      if (!active) return callback(t)
+      if (t > previous) {
+        stamp += Math.min(t - previous, 32)
+        previous = t
+      }
+      callback(stamp)
+    })
+    window.__restoreTideNavigationClock = () => {
+      active = false
+      window.requestAnimationFrame = native
+      delete window.__restoreTideNavigationClock
+      rebase()
+    }
+    rebase()
+  })
+  return () => page.evaluate(() => window.__restoreTideNavigationClock())
+}
+
 // The idle rendering cadence differs between GPUs: holding a fixed diagonal
 // may sail clean past the entrance in a long frame. Approach the actual
 // landmark, recheck after releasing, and correct any overshoot with input.
@@ -22,9 +53,9 @@ export async function reachPumpEntrance(page, { touch = false } = {}) {
       else await page.keyboard.up(controls[name])
     }
   }
-  let last
+  let last, restoreClock
   try {
-    for (let misses = 0; misses < 10; misses++) {
+    for (let misses = 0; misses < 15; misses++) {
       last = await page.evaluate(() => ({
         depth: Number(document.querySelector('#meters')?.textContent),
         x: (parseFloat(document.body.style.getPropertyValue('--diverX')) / 50 - 1) *
@@ -32,7 +63,11 @@ export async function reachPumpEntrance(page, { touch = false } = {}) {
         enter: !!document.querySelector('[data-id=enter]:enabled'),
       }))
       if (last.enter && Math.hypot(last.x - cityGate.x, last.depth - cityGate.depth) < 1.45) return
-      const axis = Math.abs(last.x - cityGate.x) > 1 ? 'x' : 'depth'
+      if (misses === 5 && touch) {
+        restoreClock = await boundNavigationTimestamps(page)
+        console.log('Pump entrance: bounded frame delays after five touch overshoots; clock restored before entering')
+      }
+      const axis = Math.abs(last.x - cityGate.x) > 1.15 ? 'x' : 'depth'
       const sign = last[axis] < cityGate[axis] ? 1 : -1
       const value = cityGate[axis] - sign * 0.35
       const name = axis === 'x' ? (sign > 0 ? 'right' : 'left') : (sign > 0 ? 'down' : 'up')
@@ -46,6 +81,6 @@ export async function reachPumpEntrance(page, { touch = false } = {}) {
     }
     assert.fail(`could not stop at pump entrance: ${JSON.stringify(last)}`)
   } finally {
-    await cdp?.detach?.()
+    try { await restoreClock?.() } finally { await cdp?.detach?.() }
   }
 }

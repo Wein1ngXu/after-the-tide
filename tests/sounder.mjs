@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import { preview } from './preview.mjs'
-import { reachPumpEntrance } from './pump-entry.mjs'
+import { boundNavigationTimestamps, reachPumpEntrance } from './pump-entry.mjs'
 
 const sizes = [[1280, 800], [844, 390], [667, 375], [568, 320], [640, 280]]
 const shallow = 'shallow-junction-box'
@@ -92,36 +92,6 @@ async function exercise(width, height, route) {
     }
   }
 
-  async function boundNavigationTimestamps() {
-    // Only a fallback after repeated real touch corrections fail under
-    // software-render stalls. Keep real frames, controls, integrator and
-    // raycasts; cap unusually long frame deltas during fine positioning.
-    // Never use this during actual oxygen exhaustion, drift or settlement.
-    await page.evaluate(() => {
-      const native = window.requestAnimationFrame
-      let active = true, previous = performance.now(), stamp = previous
-      const rebase = () => {
-        document.dispatchEvent(new Event('freeze'))
-        document.dispatchEvent(new Event('resume'))
-      }
-      window.requestAnimationFrame = callback => native.call(window, t => {
-        if (!active) return callback(t)
-        if (t > previous) {
-          stamp += Math.min(t - previous, 32)
-          previous = t
-        }
-        callback(stamp)
-      })
-      window.__restoreSounderNavigationClock = () => {
-        active = false
-        window.requestAnimationFrame = native
-        delete window.__restoreSounderNavigationClock
-        rebase()
-      }
-      rebase()
-    })
-  }
-
   async function approachCache(site) {
     const shallowSite = site === shallow
     // The Lv.1 isolation check can inspect B from the shallower side of
@@ -141,7 +111,7 @@ async function exercise(width, height, route) {
     // action is not enough: a busy renderer can advance another metre while
     // CDP is releasing the key. Correct overshoots using ordinary controls
     // and require the action to remain enabled when the keys are all up.
-    let at, limited = false
+    let at, restoreClock
     try {
       for (let attempt = 0; attempt < 12; attempt++) {
         at = await readPosition()
@@ -149,8 +119,7 @@ async function exercise(width, height, route) {
         if (Math.abs(at.x - goal.x) <= 1.15 && Math.abs(at.depth - goal.depth) <= 1.15 &&
           await cache(site).isEnabled({ timeout: 1000 })) return
         if (attempt === 4 && touch && !baseline) {
-          await boundNavigationTimestamps()
-          limited = true
+          restoreClock = await boundNavigationTimestamps(page)
           console.log(`${tag} ${site}: bounded frame delays for fine touch alignment; real clock restored before interaction`)
         }
         const axis = Math.abs(at.x - goal.x) > 1.15 ? 'x' : 'depth'
@@ -165,7 +134,7 @@ async function exercise(width, height, route) {
               ? (parseFloat(document.body.style.getPropertyValue('--diverX')) / 50 - 1) * half
               : Number(document.querySelector('#meters')?.textContent)
             return (current - threshold) * sign >= 0
-          }, { axis, sign, threshold }, limited ? 26_000 : 14_000)
+          }, { axis, sign, threshold }, restoreClock ? 26_000 : 14_000)
         } catch (cause) {
           const stopped = await readPosition()
           throw new Error(`failed swimming ${key} to ${site}, ${axis} target ${threshold}: ${JSON.stringify(at)} → ${JSON.stringify(stopped)}`, { cause })
@@ -173,7 +142,7 @@ async function exercise(width, height, route) {
       }
       assert.fail(`could not reach and stop at ${site}: ${JSON.stringify(at)}`)
     } finally {
-      if (limited) await page.evaluate(() => window.__restoreSounderNavigationClock())
+      await restoreClock?.()
     }
   }
 
@@ -229,20 +198,7 @@ async function exercise(width, height, route) {
 
   const pumpStock = { ...inventories.gear, 'sealed-supplies': 1 }
   async function pumpMaterials(empty = false, includeSupplies = false) {
-    try {
-      await reachPumpEntrance(page, { touch })
-    } catch (error) {
-      if (!touch || !error.message.includes('could not stop at pump entrance')) throw error
-      // Same recovery as a cache overshoot in software-rendered mobile tests.
-      // Restore the real clock before entering, picking up or banking anything.
-      await boundNavigationTimestamps()
-      try {
-        console.log(`${tag} pump entrance: bounded frame delays for fine touch alignment`)
-        await reachPumpEntrance(page, { touch })
-      } finally {
-        await page.evaluate(() => window.__restoreSounderNavigationClock())
-      }
-    }
+    await reachPumpEntrance(page, { touch })
     await room('enter', 0)
     await room('door0', 1)
     const collect = async (id, quantity) => {
