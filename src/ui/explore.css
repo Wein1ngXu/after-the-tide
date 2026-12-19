@@ -453,6 +453,7 @@ dialog h3 span { color: #ffd592; }
 .equipment-card form, .return-receipt form { margin-top: 8px; }
 .equipment-card form button, .return-receipt form button { border-radius: 7px; }
 .equipment-card [data-id='upgrade-equipment'] { min-height: 44px; min-width: 44px; }
+.gear-missing { color: #ffc391; }
 .safety-row { color: #a4dedc; }
 .risk-row { color: var(--risk-color, #a6e6d3); }
 .hud .safety-row b, .hud .risk-row b { color: inherit; }

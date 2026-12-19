@@ -1,3 +1,5 @@
+import type { SalvageAmounts } from './salvage.ts'
+
 export const equipmentTiers = {
   1: { name: '简易潜水装备', safeDepth: 15, oxygenCapacity: 100 },
   2: { name: '加固潜水装备', safeDepth: 30, oxygenCapacity: 120 },
@@ -7,16 +9,18 @@ export const equipmentTiers = {
 } as const
 
 export type EquipmentLevel = keyof typeof equipmentTiers
+type AvailableLevel = 1 | 2 | 3
+type UpgradeLevel = Exclude<AvailableLevel, 1>
 
-type UpgradeMaterial = 'metal-parts' | 'electronics'
-type UpgradeMaterials = Readonly<Partial<Record<UpgradeMaterial, number>>>
-
-export const upgradeCost = { 'metal-parts': 2, electronics: 1 } as const satisfies UpgradeMaterials
+const upgradeCosts = {
+  2: { 'metal-parts': 2, electronics: 1 },
+  3: { electronics: 1, 'sealed-supplies': 1 },
+} as const satisfies Record<UpgradeLevel, SalvageAmounts>
 
 export class Equipment {
-  private current: EquipmentLevel = 1
+  private current: AvailableLevel = 1
 
-  get level(): EquipmentLevel {
+  get level(): AvailableLevel {
     return this.current
   }
 
@@ -25,12 +29,18 @@ export class Equipment {
   }
 
   get next() {
-    return this.current === 1 ? equipmentTiers[2] : undefined
+    if (this.current === 3) return undefined
+    const level: UpgradeLevel = this.current === 1 ? 2 : 3
+    const cost: SalvageAmounts = upgradeCosts[level]
+    return { level, spec: equipmentTiers[level], cost }
   }
 
-  upgrade(stock: { spend(cost: UpgradeMaterials): boolean }): boolean {
-    if (this.current !== 1 || !stock.spend(upgradeCost)) return false
-    this.current = 2
+  // Each confirmation is tied to the tier it displayed, not whatever is next
+  // by the time a stale or duplicate click arrives.
+  upgrade(target: UpgradeLevel, stock: { spend(cost: SalvageAmounts): boolean }): boolean {
+    const next = this.next
+    if (!next || target !== next.level || !stock.spend(next.cost)) return false
+    this.current = next.level
     return true
   }
 }
