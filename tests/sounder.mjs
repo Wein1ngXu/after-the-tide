@@ -229,7 +229,20 @@ async function exercise(width, height, route) {
 
   const pumpStock = { ...inventories.gear, 'sealed-supplies': 1 }
   async function pumpMaterials(empty = false, includeSupplies = false) {
-    await reachPumpEntrance(page, { touch })
+    try {
+      await reachPumpEntrance(page, { touch })
+    } catch (error) {
+      if (!touch || !error.message.includes('could not stop at pump entrance')) throw error
+      // Same recovery as a cache overshoot in software-rendered mobile tests.
+      // Restore the real clock before entering, picking up or banking anything.
+      await boundNavigationTimestamps()
+      try {
+        console.log(`${tag} pump entrance: bounded frame delays for fine touch alignment`)
+        await reachPumpEntrance(page, { touch })
+      } finally {
+        await page.evaluate(() => window.__restoreSounderNavigationClock())
+      }
+    }
     await room('enter', 0)
     await room('door0', 1)
     const collect = async (id, quantity) => {
