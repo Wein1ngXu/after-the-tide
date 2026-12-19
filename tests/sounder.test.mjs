@@ -105,7 +105,7 @@ for (const first of ['sounder', 'upgrade']) test(`A alone supports both purchase
   }
   function upgrade() {
     collect('pump', ['electronics', 'metal-parts'])
-    assert(gear.upgrade(bank))
+    assert(gear.upgrade(2, bank))
   }
   if (first === 'sounder') { sounder(); upgrade() }
   else { upgrade(); sounder() }

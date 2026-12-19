@@ -99,7 +99,7 @@ test('A→B→A conserves salvage, returns lost units only to their own site, an
   city.cross(3); city.beginStairs(); city.finishStairs(); city.cross(1); city.cross(0); city.cross(2)
   assert(salvage.collect('metal-parts', city))
   assert.deepEqual(salvage.settle().kept, { electronics: 1, 'metal-parts': 2 })
-  assert(gear.upgrade(salvage))
+  assert(gear.upgrade(2, salvage))
   assert.equal(salvage.stock('electronics'), 1)
   assert.equal(salvage.stock('metal-parts'), 0)
   for (const region of ['industry', 'city', 'industry']) {

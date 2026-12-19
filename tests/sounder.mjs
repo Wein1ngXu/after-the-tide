@@ -2,10 +2,12 @@ import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import { preview } from './preview.mjs'
+import { reachPumpEntrance } from './pump-entry.mjs'
 
 const sizes = [[1280, 800], [844, 390], [667, 375], [568, 320], [640, 280]]
 const shallow = 'shallow-junction-box'
 const deep = 'submerged-switchgear'
+const deepGear = process.argv[2] === '--deep-gear'
 const baseline = process.argv[2] === '--reproduce-baseline' ? process.argv[3] : undefined
 if (process.argv[2] === '--reproduce-baseline') assert(baseline, 'provide the untouched 670133b index.html')
 const requestedSizes = process.env.TIDE_SOUNDER_VIEWPORT?.split(',')
@@ -23,7 +25,7 @@ const inventories = {
 
 async function exercise(width, height, route) {
   const touch = width !== 1280
-  const tag = `sounder-${width}x${height}-${route}`
+  const tag = `${deepGear ? 'deep-gear' : 'sounder'}-${width}x${height}-${route}`
   const recordingDirectory = !touch && route === 'A-C' && process.env.TIDE_SOUNDER_FRAMES
   let captureTimer, framePromise
   const { browser, page, errors } = await preview(width, height, touch)
@@ -225,12 +227,11 @@ async function exercise(width, height, route) {
     await page.locator(`[aria-current=location][data-room="${room}"]`).waitFor({ timeout: 6000 })
   }
 
-  async function pumpMaterials(empty = false) {
-    await swim(['d', 's'], () => Boolean(document.querySelector('[data-id=enter]:enabled')) &&
-      Number(document.querySelector('#meters')?.textContent) >= 13.2)
+  const pumpStock = { ...inventories.gear, 'sealed-supplies': 1 }
+  async function pumpMaterials(empty = false, includeSupplies = false) {
+    await reachPumpEntrance(page, { touch })
     await room('enter', 0)
     await room('door0', 1)
-    await room('door2', 3)
     const collect = async (id, quantity) => {
       if (empty) {
         assert.equal(await control(`loot-${id}`).count(), 0)
@@ -241,6 +242,8 @@ async function exercise(width, height, route) {
         await activate(button('take'))
       }
     }
+    if (includeSupplies) await collect('sealed-supplies', 1)
+    await room('door2', 3)
     await collect('metal-parts', 2)
     await room('door2', 1)
     await room('door0', 0)
@@ -252,7 +255,7 @@ async function exercise(width, height, route) {
     await room('stairs', 5)
     await room('door1', 0)
     await act('exit')
-    assert.deepEqual(await cargo(), empty ? inventories.none : inventories.gear)
+    assert.deepEqual(await cargo(), empty ? inventories.none : includeSupplies ? pumpStock : inventories.gear)
   }
 
   async function upgrade(image) {
@@ -375,7 +378,7 @@ async function exercise(width, height, route) {
     assert.doesNotMatch(await panel.innerText(), new RegExp(`泵站|配电|物资|宝箱|\\b${elsewhere}\\s*m`))
   }
 
-  async function build({ image, prelim = false } = {}) {
+  async function build({ image, prelim = false, reserveSupplies = false } = {}) {
     await act('deck')
     await act('sounder')
     if (image) {
@@ -420,7 +423,7 @@ async function exercise(width, height, route) {
     await pickCell(9, 4)
     await selection(9, 4, 'sounder')
     assert.match(await hint(), /测深仪\s*1\s*×\s*1.*可建造/)
-    await checkStock(80, inventories.electronics, await levelNow())
+    await checkStock(80, reserveSupplies ? { ...inventories.electronics, 'sealed-supplies': 1 } : inventories.electronics, await levelNow())
     assert(!(await probe()).units.some(u => u.kind === 'sounder'), 'retargeting is not a construction transaction')
     if (image) {
       await verifyDeck('retargeted-preview', true)
@@ -489,6 +492,181 @@ async function exercise(width, height, route) {
     console.log(`${tag} resizing and switching tools preserve the true camera/raycast alignment`)
   }
 
+  async function deepTank(level, image) {
+    await swim(['s'], () => Number(document.querySelector('#meters')?.textContent) === 46, null)
+    const sample = await page.evaluate(async () => {
+      const tank = document.querySelector('.hud progress')
+      if (!tank) throw new Error('dive ended before the 46 m measurement')
+      const first = tank.value
+      const start = performance.now()
+      const facts = {
+        depth: Number(document.querySelector('#meters')?.textContent),
+        max: tank.max, risk: document.body.dataset.risk,
+        multiplier: Number(document.querySelector('#risk-multiplier')?.textContent.match(/\d+/)?.[0]),
+        safe: Number(document.querySelector('#safe-depth')?.textContent),
+      }
+      await new Promise(resolve => {
+        const onFrame = now => now - start >= 720 ? resolve() : requestAnimationFrame(onFrame)
+        requestAnimationFrame(onFrame)
+      })
+      if (!tank.isConnected) throw new Error('dive ended during the 46 m measurement')
+      return { ...facts, rate: (first - tank.value) / ((performance.now() - start) / 1000) }
+    })
+    const old = level === 2
+    const { rate, ...facts } = sample
+    assert.deepEqual(facts, { depth: 46, max: old ? 120 : 150,
+      risk: old ? 'danger' : 'safe', multiplier: old ? 8 : 1, safe: old ? 30 : 50 })
+    assert(rate > (old ? 15 : 1.9) && rate < (old ? 28 : 3.4), `unexpected 46 m drain: ${rate}`)
+    if (image) await snapshot(`46m-level-${level}`)
+    return rate
+  }
+
+  async function gearOffer(level, ready) {
+    await act('equipment')
+    await dialog.locator(`.equipment-card[data-level="${level}"]`).waitFor()
+    const rows = await dialog.locator('[data-material]').evaluateAll(nodes => Object.fromEntries(nodes
+      .map(row => [row.dataset.material, [Number(row.dataset.count), Number(row.dataset.required), Number(row.dataset.missing)]])))
+    const inventory = await stock()
+    const cost = level === 1 ? { 'metal-parts': 2, electronics: 1 } : { electronics: 1, 'sealed-supplies': 1 }
+    assert.deepEqual(rows, Object.fromEntries(Object.entries(cost).map(([id, cost]) =>
+      [id, [inventory[id] ?? 0, cost, Math.max(0, cost - (inventory[id] ?? 0))]])))
+    assert.equal(await dialog.locator('[data-id=upgrade-equipment]').isEnabled(), ready)
+    await box(button('close'), 44)
+    await box(dialog.locator('[data-id=upgrade-equipment]'), 44)
+    assert.equal(await button('close').innerText(), '取消')
+    if (level === 2) {
+      assert.match(await dialog.innerText(), /Lv\.3.*深潜装备/)
+      assert.match(await dialog.innerText(), /安全深度 50 m/)
+      assert.match(await dialog.innerText(), /氧气容量 150/)
+    }
+  }
+
+  async function deepPickup(empty = false) {
+    await approachCache(deep)
+    await activate(cache(deep))
+    if (empty) {
+      assert.match(await dialog.innerText(), /已搜空/)
+      assert.equal(await button('take').count(), 0)
+      await activate(dialog.getByRole('button', { name: '知道了' }))
+      return
+    }
+    assert.match(await dialog.innerText(), /电子元件\s*×\s*1/)
+    await activate(button('take'))
+    assert.deepEqual(await cargo(), inventories.electronics)
+  }
+
+  async function gearRoute() {
+    const a = route === 'A', b = route === 'B', d = route === 'D'
+    let spentSteel = 80, rate2
+    if (a) {
+      await startDive('city')
+      await shallowPickup()
+      await bank(inventories.electronics)
+      await build()
+      spentSteel = 74
+      await measured('city', 15)
+    }
+    await startDive('city')
+    await pumpMaterials(false, true)
+    await bank(pumpStock)
+    await checkStock(spentSteel, pumpStock, 1)
+    await upgrade(false)
+    await checkStock(spentSteel, { 'sealed-supplies': 1 }, 2)
+    if (b) {
+      await startDive('city')
+      await shallowPickup()
+      await bank(inventories.electronics)
+      // Existing sounder build checks require the live stock, including the
+      // sealed box reserved for the next equipment tier.
+      await build({ reserveSupplies: true })
+      spentSteel = 74
+    }
+    if (spentSteel === 74) {
+      await measured('industry', 30)
+      assert.equal(await panel.locator('.drift-safe').getAttribute('data-over-depth'), '')
+      await snapshot('sounder-risk-level-2')
+    } else await unknown()
+    await gearOffer(2, false)
+    assert.match(await dialog.innerText(), /缺 1/)
+    await close()
+    await checkStock(spentSteel, { 'sealed-supplies': 1 }, 2)
+
+    await startDive('industry')
+    await deepPickup()
+    rate2 = await deepTank(2, true)
+    if (d) {
+      // Fix only the one rescue-loss draw, not loot, movement, depth or oxygen.
+      await page.waitForFunction(() => {
+        const oxygen = document.querySelector('.hud progress')?.value
+        if (!(oxygen > 0 && oxygen <= 12)) return false
+        const original = Math.random
+        Math.random = () => { Math.random = original; return 0.1 }
+        return true
+      }, null, { polling: 'raf', timeout: 20_000 })
+      const result = await receipt('oxygen', {}, inventories.electronics)
+      assert.match(await result.locator('[data-recovery]').innerText(), /航段\s*B.*原拾取点/)
+      await snapshot('B-rescue-one-electronic-lost')
+      await close()
+      await checkStock(80, { 'sealed-supplies': 1 }, 2)
+      await startDive('city')
+      assert.equal(await cache(deep).count(), 0)
+      await shallowPickup()
+      await bank(inventories.electronics)
+      await build({ reserveSupplies: true })
+      spentSteel = 74
+      await startDive('industry')
+      await deepPickup()
+      await snapshot('B-original-cabinet-recovered-one')
+    }
+    await bank(inventories.electronics)
+    const finalPrice = { electronics: 1, 'sealed-supplies': 1 }
+    await checkStock(spentSteel, finalPrice, 2)
+    await gearOffer(2, true)
+    await snapshot('level-3-materials-and-confirm')
+    await close()
+    await checkStock(spentSteel, finalPrice, 2)
+    await gearOffer(2, true)
+    const buy = dialog.locator('[data-id=upgrade-equipment]')
+    const stale = await buy.elementHandle()
+    await activate(buy)
+    await stale.evaluate(node => { node.click(); node.click() })
+    assert.equal(await buy.count(), 0, 'receipt must never offer another purchase')
+    await dialog.locator('.equipment-card[data-level="3"]').waitFor()
+    assert.match(await dialog.innerText(), /最高可升级等级/)
+    await close()
+    await checkStock(spentSteel, {}, 3)
+    if (route === 'C') {
+      await unknown()
+      await startDive('city')
+      await shallowPickup()
+      await bank(inventories.electronics)
+      await build()
+      spentSteel = 74
+    }
+    await measured('industry', 50)
+    assert.equal(await panel.locator('.drift-safe').getAttribute('data-over-depth'), null)
+    await snapshot('sounder-safe-level-3')
+    await startDive('industry')
+    const rate3 = await deepTank(3, true)
+    assert(rate2 / rate3 > 6, `46 m drain was not substantially lower: ${rate2} / ${rate3}`)
+    await deepPickup(true)
+    await act('base')
+    await checkStock(spentSteel, {}, 3)
+    if (a) {
+      await act('deck')
+      await dismantle()
+      await checkStock(80, inventories.electronics, 3)
+      await build()
+      await checkStock(74, {}, 3)
+      await measured('industry', 50)
+    }
+    await act('equipment')
+    assert.equal(await dialog.locator('[data-id=upgrade-equipment]').count(), 0)
+    await close()
+    await checkStock(74, {}, 3)
+    console.log(`${tag} PASS: production 46 m rate ${rate2.toFixed(2)} → ${rate3.toFixed(2)} O2/s, Lv.3 + sounder, steel 74/no remaining salvage; depletion and no duplicate debit confirmed`)
+  }
+
   async function reproduceBaseline() {
     await page.goto(pathToFileURL(baseline).href)
     await startDive('city')
@@ -552,7 +730,10 @@ async function exercise(width, height, route) {
     await safeRegion('city')
     await checkStock(80, inventories.none, 1)
     await unknown()
-    if (route === 'A-C') {
+    if (deepGear) {
+      console.log(`${tag} starting from a fresh game`)
+      await gearRoute()
+    } else if (route === 'A-C') {
       await snapshot('01-base-water-depth-unknown')
       await resizedRaycast()
       await act('deck')
@@ -691,9 +872,10 @@ async function exercise(width, height, route) {
 
 for (const [width, height] of sizes) {
   if (requestedSizes && !requestedSizes.includes(`${width}x${height}`)) continue
-  const routes = baseline ? (height === 280 || height === 320 ? ['baseline'] : []) : ['A-C', 'B', 'D']
+  const routes = baseline ? (height === 280 || height === 320 ? ['baseline'] : []) : deepGear ? ['A', 'B', 'C', 'D'] : ['A-C', 'B', 'D']
   for (const route of routes) {
-    if (process.env.TIDE_SOUNDER_ROUTE && process.env.TIDE_SOUNDER_ROUTE !== route) continue
+    const selected = deepGear ? process.env.TIDE_DEEP_GEAR_ROUTE : process.env.TIDE_SOUNDER_ROUTE
+    if (selected && selected !== route) continue
     await exercise(width, height, route)
   }
 }
