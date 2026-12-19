@@ -62,7 +62,10 @@ export async function reachPumpEntrance(page, { touch = false } = {}) {
           Math.max(innerWidth / innerHeight * 18, 19),
         enter: !!document.querySelector('[data-id=enter]:enabled'),
       }))
-      if (last.enter && Math.hypot(last.x - cityGate.x, last.depth - cityGate.depth) < 1.45) return
+      assert(Number.isFinite(last.x), 'diver left the water before reaching the pump')
+      // The actual entrance button is the authority. Recheck after releasing
+      // input; requiring a smaller rectangle can cause unnecessary tap retries.
+      if (last.enter) return
       if (misses === 5 && touch) {
         restoreClock = await boundNavigationTimestamps(page)
         console.log('Pump entrance: bounded frame delays after five touch overshoots; clock restored before entering')
@@ -71,13 +74,20 @@ export async function reachPumpEntrance(page, { touch = false } = {}) {
       const sign = last[axis] < cityGate[axis] ? 1 : -1
       const value = cityGate[axis] - sign * 0.35
       const name = axis === 'x' ? (sign > 0 ? 'right' : 'left') : (sign > 0 ? 'down' : 'up')
-      await movement(name, () => page.waitForFunction(({ axis, sign, value }) => {
-        const actual = axis === 'x'
-          ? (parseFloat(document.body.style.getPropertyValue('--diverX')) / 50 - 1) *
-            Math.max(innerWidth / innerHeight * 18, 19)
-          : Number(document.querySelector('#meters')?.textContent)
-        return sign * (actual - value) >= 0
-      }, { axis, sign, value }, { timeout: 12000 }))
+      try {
+        await movement(name, () => page.waitForFunction(({ axis, sign, value }) => {
+          if (document.querySelector('[data-id=enter]:enabled')) return true
+          const actual = axis === 'x'
+            ? (parseFloat(document.body.style.getPropertyValue('--diverX')) / 50 - 1) *
+              Math.max(innerWidth / innerHeight * 18, 19)
+            : Number(document.querySelector('#meters')?.textContent)
+          return sign * (actual - value) >= 0
+        }, { axis, sign, value }, { timeout: 6500 }))
+      } catch (error) {
+        if (error.name !== 'TimeoutError') throw error
+        // An input packet can be released at the same time as a late software
+        // frame. Our controls are released in movement(); resample and try again.
+      }
     }
     assert.fail(`could not stop at pump entrance: ${JSON.stringify(last)}`)
   } finally {
