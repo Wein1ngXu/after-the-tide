@@ -506,7 +506,10 @@ async function exercise(width, height, route) {
   }
 
   async function deepTank(level, image) {
-    await swim(['s'], () => Number(document.querySelector('#meters')?.textContent) === 46, null)
+    // The HUD rounds the final fraction to 46.0 before the seabed clamp.
+    // Require the real boundary guidance as well, not just the rounded label.
+    await swim(['s'], () => Number(document.querySelector('#meters')?.textContent) === 46 &&
+      document.querySelector('#guide')?.textContent.includes('已达潜深极限'), null)
     const sample = await page.evaluate(async () => {
       const tank = document.querySelector('.hud progress')
       if (!tank) throw new Error('dive ended before the 46 m measurement')
