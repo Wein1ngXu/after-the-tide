@@ -38,8 +38,10 @@ export function showEquipment(dialog: HTMLDialogElement, changed: () => void) {
      <form method="dialog"><button type="submit" value="close" autofocus>${next ? '取消' : '关闭'}</button>
      ${next ? `<button type="button" class="primary" data-id="upgrade-equipment" ${affordable ? '' : 'disabled'}>${affordable ? `确认升至 Lv.${next.level}` : '材料不足'}</button>` : ''}
      </form></div>`
-    dialog.querySelector<HTMLButtonElement>('[data-id=upgrade-equipment]')?.addEventListener('click', () => {
-      if (!next || !dialog.open || upgraded || !equipment.upgrade(next.level, salvage)) return
+    const confirm = dialog.querySelector<HTMLButtonElement>('[data-id=upgrade-equipment]')
+    confirm?.addEventListener('click', () => {
+      if (!dialog.contains(confirm) || !next || !dialog.open || upgraded ||
+          !equipment.upgrade(next.level, salvage)) return
       upgraded = true
       changed()
       render()
